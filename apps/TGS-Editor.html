@@ -1,0 +1,1226 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>TGS Editor — редактор анимированных стикеров</title>
+<script src="https://cdn.jsdelivr.net/npm/lottie-web@5.12.2/build/player/lottie.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<style>
+  :root{--bg:#111318;--panel:#1a1d24;--panel2:#22262f;--line:#2e333d;--text:#e6e8ec;--muted:#8b919c;--acc:#4f8cff;--danger:#ff5d5d;--hit:#ffb020}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 "Segoe UI",system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{font-size:16px;margin:0 12px 0 0;font-weight:600}
+  header .sp{flex:1}
+  button,.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:6px 12px;font:inherit;cursor:pointer}
+  button:hover,.btn:hover{border-color:#4a5160}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+  button.danger{color:var(--danger)}
+  button.active{background:var(--hit);border-color:var(--hit);color:#000}
+  button:disabled{opacity:.45;cursor:default}
+  main{flex:1;display:flex;min-height:0}
+  #stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;min-width:0}
+  #view{width:min(512px,60vh);height:min(512px,60vh);border-radius:12px;border:1px solid var(--line);position:relative;overflow:hidden}
+  #view.checker{background:repeating-conic-gradient(#2a2d34 0 25%,#1f2228 0 50%) 0 0/24px 24px}
+  #view.white{background:#fff}#view.dark{background:#0e1621}#view.green{background:#00ff00}
+  #drop{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);text-align:center;gap:8px;pointer-events:none}
+  #drop b{color:var(--text);font-size:16px}
+  #lottie{width:100%;height:100%}
+  #lottie svg{cursor:crosshair}
+  #overlay{position:absolute;inset:0;pointer-events:none}
+  #overlay.area{pointer-events:auto;cursor:crosshair;background:#0003}
+  .box{position:absolute;border:2px solid var(--hit);border-radius:4px;background:#ffb02022;transition:background .15s}
+  .box.hl{background:#ffb02066;box-shadow:0 0 0 2px #000a}
+  .box.sel{border-style:dashed;border-color:#fff}
+  body.dragging #view{outline:2px dashed var(--acc);outline-offset:4px}
+  .controls{display:flex;align-items:center;gap:10px;width:min(512px,60vh)}
+  .controls input[type=range]{flex:1}
+  #info{color:var(--muted);font-size:12px;text-align:center}
+  #info .bad{color:var(--danger)}#info .ok{color:#4cd28a}
+  aside{width:400px;border-left:1px solid var(--line);background:var(--panel);overflow-y:auto}
+  .tabs{display:flex;position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--line);z-index:2}
+  .tabs button{flex:1;border:0;border-radius:0;background:none;padding:11px 2px;color:var(--muted);border-bottom:2px solid transparent;font-size:13px}
+  .tabs button.on{color:var(--text);border-bottom-color:var(--acc)}
+  .tab{display:none;padding:14px}.tab.on{display:block}
+  h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 0 8px;font-weight:600}
+  h3:first-child{margin-top:0}
+  .hint{color:var(--muted);font-size:12px;margin:4px 0 10px}
+  .row{display:flex;align-items:center;gap:8px;margin:6px 0}
+  .row label{min-width:86px;color:var(--muted);font-size:13px}
+  .row label.chk{min-width:0;display:flex;gap:6px;align-items:center;cursor:pointer}
+  .row input[type=range]{flex:1}
+  .row .val{width:42px;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px}
+  input[type=text],textarea,select,input[type=number]{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;width:100%}
+  textarea{resize:vertical;min-height:54px}
+  input[type=color]{width:38px;height:30px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer}
+  #palette{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
+  .sw{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px;display:flex;flex-direction:column;align-items:center;gap:4px;position:relative;transition:box-shadow .2s}
+  .sw.flash{box-shadow:0 0 0 2px var(--acc)}
+  .sw input[type=color]{width:100%;height:38px}
+  .sw .meta{font-size:11px;color:var(--muted);font-family:Consolas,monospace}
+  .sw .orig{position:absolute;top:4px;left:4px;width:12px;height:12px;border-radius:3px;border:1px solid #0006;display:none}
+  .sw.changed .orig{display:block}
+  .sw .rst{position:absolute;top:2px;right:4px;font-size:11px;color:var(--muted);cursor:pointer;display:none}
+  .sw.changed .rst{display:block}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px}
+  .card .top{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .card .top b{flex:1;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .card .sub{font-size:12px;color:var(--hit);margin:-2px 0 6px}
+  .layer{display:flex;align-items:center;gap:8px;padding:5px 2px;border-bottom:1px solid var(--line);font-size:13px}
+  .layer span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .layer small{color:var(--muted)}
+  .empty{color:var(--muted);font-size:13px;padding:8px 0}
+  .res{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px}
+  .res:hover{border-color:var(--hit)}
+  .res .txt{flex:1;min-width:0}
+  .res .txt div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .res .src{font-size:11px;color:var(--muted)}
+  .res .arrow{font-size:12px;color:#4cd28a}
+  mark{background:var(--hit);color:#000;border-radius:3px;padding:0 2px}
+  #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#000c;padding:8px 16px;border-radius:8px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:9}
+  #toast.on{opacity:1}
+  .ibox{position:absolute;border:1px dashed #ffffff88;border-radius:4px;pointer-events:auto;cursor:move}
+  .ibox:hover{border-color:#fff;background:#ffffff10}
+  .ibox.sel{border:2px solid var(--acc);background:#4f8cff14}
+  .ibox span{position:absolute;left:0;top:-18px;font-size:11px;background:var(--acc);color:#fff;padding:0 5px;border-radius:3px;white-space:nowrap;display:none}
+  .ibox.sel span{display:block}
+  .card.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+  .card .tools{display:flex;gap:4px}
+  .card .tools button{padding:2px 7px;font-size:12px}
+  .lib{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+  .lib button{padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;color:var(--muted)}
+  .lib svg{width:30px;height:30px}
+  .mini{width:26px;height:26px;flex:none}
+  #claudeChip{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:4px 10px;display:flex;align-items:center;gap:6px}
+  #claudeChip i{width:8px;height:8px;border-radius:50%;background:#555}
+  #claudeChip.on{color:#c9f5dc;border-color:#2f7a52}
+  #claudeChip.on i{background:#4cd28a;box-shadow:0 0 6px #4cd28a}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎞 TGS Editor</h1>
+  <label class="btn">📂 Открыть .tgs / .json<input id="fileIn" type="file" accept=".tgs,.json" hidden></label>
+  <button id="undoBtn" title="Отменить (Ctrl+Z)" disabled>↶</button>
+  <button id="redoBtn" title="Повторить (Ctrl+Y)" disabled>↷</button>
+  <button id="undoAll" disabled>↺ Сбросить всё</button>
+  <span class="sp"></span>
+  <span id="claudeChip" title="Claude не подключён (MCP-сервер не запущен)"><i></i>Claude</span>
+  <select id="bgSel" style="width:auto">
+    <option value="checker">Фон: шахматка</option>
+    <option value="dark">Фон: Telegram тёмный</option>
+    <option value="white">Фон: белый</option>
+    <option value="green">Фон: хромакей</option>
+  </select>
+  <button id="saveJson" disabled>Сохранить .json</button>
+  <button id="saveTgs" class="primary" disabled>💾 Сохранить .tgs</button>
+</header>
+
+<main>
+  <section id="stage">
+    <div id="view" class="checker">
+      <div id="drop"><b>Перетащите сюда .tgs файл</b>или нажмите «Открыть»<br><small>Клик по стикеру — выбрать цвет в палитре</small></div>
+      <div id="lottie"></div>
+      <div id="overlay"></div>
+    </div>
+    <div class="controls">
+      <button id="playBtn" disabled>⏸</button>
+      <input id="frame" type="range" min="0" max="0" value="0" disabled>
+      <span id="frameLbl" class="val" style="width:70px;color:var(--muted);font-size:12px">0 / 0</span>
+    </div>
+    <div id="info">Файл не загружен</div>
+  </section>
+
+  <aside>
+    <div class="tabs">
+      <button data-tab="colors" class="on">🎨 Цвета</button>
+      <button data-tab="search">🔍 Поиск</button>
+      <button data-tab="texts">🔤 Надписи</button>
+      <button data-tab="details">✨ Детали</button>
+      <button data-tab="layers">📚 Слои</button>
+    </div>
+
+    <div class="tab on" id="tab-colors">
+      <h3>Общая коррекция</h3>
+      <div class="row"><label>Оттенок</label><input id="hue" type="range" min="-180" max="180" value="0"><span class="val" id="hueV">0°</span></div>
+      <div class="row"><label>Насыщенность</label><input id="sat" type="range" min="-100" max="100" value="0"><span class="val" id="satV">0</span></div>
+      <div class="row"><label>Яркость</label><input id="lig" type="range" min="-100" max="100" value="0"><span class="val" id="ligV">0</span></div>
+      <h3>Палитра стикера</h3>
+      <p class="hint">Все цвета из анимации. Нажмите на цвет, чтобы заменить его везде. Число — сколько раз цвет встречается.</p>
+      <div id="palette"><div class="empty">Загрузите стикер</div></div>
+    </div>
+
+    <div class="tab" id="tab-search">
+      <h3>1. Распознать текст</h3>
+      <p class="hint">В стикерах Telegram текст обычно нарисован фигурами. Остановите анимацию на кадре, где текст хорошо виден, и нажмите кнопку. Первый запуск скачивает русский и английский языки (~15 МБ).</p>
+      <button id="ocrBtn" class="primary" style="width:100%" disabled>🔍 Распознать текст на кадре</button>
+      <div id="ocrStatus" class="hint"></div>
+
+      <h3>2. Найти и заменить</h3>
+      <input id="findIn" type="text" placeholder="Что найти (пусто — показать весь найденный текст)">
+      <input id="replIn" type="text" placeholder="На что заменить" style="margin-top:6px">
+      <div class="row"><label class="chk"><input type="checkbox" id="fuzzy" checked> Нечёткий поиск (прощает ошибки распознавания)</label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="keepCase" checked> Сохранять регистр (Привет→Пока, ПРИВЕТ→ПОКА)</label></div>
+      <div class="row">
+        <button id="replAll" style="flex:1">Заменить всё</button>
+        <button id="areaBtn" style="flex:1" disabled>✂ Выделить область</button>
+      </div>
+      <p class="hint">«Выделить область» — обведите мышкой текст на стикере, если распознавание его не нашло. Он будет заменён текстом из поля «На что заменить».</p>
+      <div id="results"></div>
+    </div>
+
+    <div class="tab" id="tab-texts">
+      <h3>Шрифт</h3>
+      <div class="row"><span id="fontName" style="flex:1;color:var(--muted);font-size:13px">Загружается Roboto Bold…</span></div>
+      <div class="row">
+        <label class="btn" style="flex:1;text-align:center">Файл шрифта (.ttf/.otf)<input id="fontFile" type="file" accept=".ttf,.otf,.woff" hidden></label>
+        <button id="sysFonts" style="flex:1">Шрифты Windows</button>
+      </div>
+      <select id="sysFontSel" style="display:none;margin-top:6px"></select>
+
+      <h3>Новая надпись</h3>
+      <p class="hint">Текст превращается в векторные фигуры, поэтому Telegram покажет его правильно: текстовые слои Telegram не поддерживает.</p>
+      <textarea id="newText" placeholder="Ваш текст">Привет!</textarea>
+      <div style="margin-top:8px"><button id="addText" class="primary" style="width:100%" disabled>➕ Добавить надпись</button></div>
+
+      <h3>Надписи</h3>
+      <div id="textList"><div class="empty">Пока нет надписей</div></div>
+
+      <div id="nativeWrap" style="display:none">
+        <h3>Текстовые слои в файле</h3>
+        <div id="nativeList"></div>
+      </div>
+    </div>
+
+    <div class="tab" id="tab-details">
+      <h3>Библиотека деталей</h3>
+      <p class="hint">Нажмите на фигуру, чтобы добавить её на стикер. Перетаскивайте детали мышкой прямо по стикеру.</p>
+      <div class="lib" id="libGrid"></div>
+      <div class="row" style="margin-top:10px">
+        <label class="btn" style="flex:1;text-align:center;min-width:0">📥 Свой SVG-файл<input id="svgFile" type="file" accept=".svg,image/svg+xml" hidden></label>
+        <button id="sparkBtn" style="flex:1">✨ Блёстки вокруг</button>
+      </div>
+      <h3>Детали на стикере</h3>
+      <div id="detailList"><div class="empty">Пока нет деталей</div></div>
+    </div>
+
+    <div class="tab" id="tab-layers">
+      <h3>Слои анимации</h3>
+      <p class="hint">Снимите галочку, чтобы скрыть слой (например, лишний элемент стикера).</p>
+      <div id="layerList"><div class="empty">Загрузите стикер</div></div>
+      <h3>Анимация</h3>
+      <div class="row"><label>Скорость</label><input id="speed" type="range" min="25" max="300" step="5" value="100"><span class="val" id="speedV">100%</span></div>
+      <p class="hint">Влияет только на предпросмотр.</p>
+    </div>
+  </aside>
+</main>
+<div id="toast"></div>
+
+<script>
+// ======================= state =======================
+let original = null;      // parsed lottie JSON as loaded
+let fileName = 'sticker';
+let colorMap = {};        // origHex -> newHex
+let adjust = {h:0, s:0, l:0};
+let hiddenLayers = new Set();
+let nativeEdits = {};     // index of text layer -> {t, s, fc}
+let texts = [];           // added texts (top-level or placed inside an existing layer)
+let fonts = [];           // {name, font}
+let curFont = -1;
+let anim = null, current = null, paused = false;
+let tagMap = {};          // svg id -> layer path (preview only)
+let ocrLines = [], ocrFrame = 0, ocrWorker = null;
+let results = [];
+let details = [];         // added vector details (library shapes / imported SVG)
+let zc = 0;               // stacking counter for added items
+let selItem = null;       // selected added item (text or detail)
+const $ = id => document.getElementById(id);
+
+// ======================= utils =======================
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const toHex = c => '#' + c.slice(0,3).map(v => Math.round(clamp01(v)*255).toString(16).padStart(2,'0')).join('');
+const fromHex = h => [1,3,5].map(i => parseInt(h.substr(i,2),16)/255);
+const clone = o => JSON.parse(JSON.stringify(o));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const getByPath = (root, path) => path.reduce((o,k) => o==null ? o : o[k], root);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('on'),2600); }
+
+function rgb2hsl([r,g,b]){ const mx=Math.max(r,g,b), mn=Math.min(r,g,b); let h=0,s=0; const l=(mx+mn)/2;
+  if(mx!==mn){ const d=mx-mn; s=l>.5?d/(2-mx-mn):d/(mx+mn);
+    h = mx===r?(g-b)/d+(g<b?6:0) : mx===g?(b-r)/d+2 : (r-g)/d+4; h/=6; }
+  return [h,s,l]; }
+function hsl2rgb([h,s,l]){ if(!s) return [l,l,l];
+  const f=(p,q,t)=>{ if(t<0)t+=1; if(t>1)t-=1; if(t<1/6)return p+(q-p)*6*t; if(t<1/2)return q; if(t<2/3)return p+(q-p)*(2/3-t)*6; return p; };
+  const q=l<.5?l*(1+s):l+s-l*s, p=2*l-q; return [f(p,q,h+1/3),f(p,q,h),f(p,q,h-1/3)]; }
+function applyAdjust(c){
+  if(!adjust.h && !adjust.s && !adjust.l) return c;
+  let [h,s,l]=rgb2hsl(c);
+  h=(h+adjust.h/360+1)%1;
+  s=clamp01(adjust.s>=0 ? s+(1-s)*adjust.s/100 : s*(1+adjust.s/100));
+  l=clamp01(adjust.l>=0 ? l+(1-l)*adjust.l/100 : l*(1+adjust.l/100));
+  return hsl2rgb([h,s,l]); }
+function finalColor(hex){ return applyAdjust(colorMap[hex] ? fromHex(colorMap[hex]) : fromHex(hex)); }
+
+async function gunzip(buf){
+  const ds = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return await new Response(ds).text(); }
+async function gzip(str){
+  const cs = new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'));
+  return await new Response(cs).blob(); }
+
+// ======================= color visitor =======================
+function visitColors(node, fn){
+  if(Array.isArray(node)){ for(const n of node) visitColors(n, fn); return; }
+  if(!node || typeof node !== 'object') return;
+  const arrColor = (arr, i) => { if(Array.isArray(arr) && typeof arr[i]==='number')
+    fn(() => [arr[i],arr[i+1],arr[i+2]], v => { arr[i]=v[0]; arr[i+1]=v[1]; arr[i+2]=v[2]; }); };
+  const prop = (p, each) => { if(!p) return;
+    if(p.a===1 && Array.isArray(p.k)) p.k.forEach(kf => { if(kf.s) each(kf.s); if(kf.e) each(kf.e); });
+    else if(Array.isArray(p.k)) each(p.k); };
+  if((node.ty==='fl' || node.ty==='st') && node.c) prop(node.c, a => arrColor(a,0));
+  if((node.ty==='gf' || node.ty==='gs') && node.g && node.g.k){
+    const n = node.g.p || 0;
+    prop(node.g.k, a => { for(let j=0;j<n;j++) arrColor(a, j*4+1); }); }
+  if(node.ty===5 && node.t && node.t.d && Array.isArray(node.t.d.k))
+    node.t.d.k.forEach(kf => { if(kf.s){ arrColor(kf.s.fc,0); arrColor(kf.s.sc,0); } });
+  if(node.ty===1 && typeof node.sc==='string' && /^#[0-9a-f]{6}/i.test(node.sc)){
+    const o=node; fn(() => fromHex(o.sc), v => { o.sc = toHex(v); }); }
+  for(const k in node){ const v=node[k]; if(v && typeof v==='object') visitColors(v, fn); }
+}
+function collectTextLayers(root){
+  const out=[]; (function w(n){ if(Array.isArray(n)){n.forEach(w);return;} if(!n||typeof n!=='object')return;
+    if(n.ty===5 && n.t && n.t.d) out.push(n); for(const k in n){ if(n[k]&&typeof n[k]==='object') w(n[k]); } })(root);
+  return out; }
+// every layer with its JSON path (top level + precomp assets)
+function allLayers(a){
+  const out=[]; (a.layers||[]).forEach((L,i)=>out.push({L, path:['layers',i]}));
+  (a.assets||[]).forEach((as,j)=>(as.layers||[]).forEach((L,i)=>out.push({L, path:['assets',j,'layers',i]})));
+  return out; }
+
+// ======================= text -> shapes =======================
+const r2 = n => Math.round(n*100)/100;
+function textToShapes(t){
+  const font = fonts[t.font] && fonts[t.font].font; if(!font) return [];
+  const lines = t.text.split('\n'); const lh = t.size*1.15;
+  const items = [];
+  lines.forEach((line, li) => {
+    const w = font.getAdvanceWidth(line, t.size);
+    const path = font.getPath(line, -w/2, li*lh, t.size);
+    let cur = null, px=0, py=0;
+    const flush = () => { if(cur && cur.v.length>1){
+      const v=cur.v, a=v[0], b=v[v.length-1];
+      if(Math.abs(a[0]-b[0])<1e-3 && Math.abs(a[1]-b[1])<1e-3){ cur.i[0]=cur.i[cur.i.length-1]; v.pop(); cur.i.pop(); cur.o.pop(); }
+      items.push({ty:'sh', nm:'glyph', ks:{a:0, k:{c:true, v:cur.v, i:cur.i, o:cur.o}}}); } cur=null; };
+    for(const c of path.commands){
+      if(c.type==='M'){ flush(); cur={v:[[c.x,c.y]],i:[[0,0]],o:[[0,0]]}; }
+      else if(c.type==='L'){ cur.v.push([c.x,c.y]); cur.i.push([0,0]); cur.o.push([0,0]); }
+      else if(c.type==='C'){ cur.o[cur.o.length-1]=[c.x1-px,c.y1-py]; cur.v.push([c.x,c.y]); cur.i.push([c.x2-c.x,c.y2-c.y]); cur.o.push([0,0]); }
+      else if(c.type==='Q'){ const c1=[px+2/3*(c.x1-px), py+2/3*(c.y1-py)], c2=[c.x+2/3*(c.x1-c.x), c.y+2/3*(c.y1-c.y)];
+        cur.o[cur.o.length-1]=[c1[0]-px,c1[1]-py]; cur.v.push([c.x,c.y]); cur.i.push([c2[0]-c.x,c2[1]-c.y]); cur.o.push([0,0]); }
+      else if(c.type==='Z'){ flush(); continue; }
+      px=c.x; py=c.y;
+    }
+    flush();
+  });
+  // center the visible glyphs exactly on (0,0)
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  items.forEach(it => it.ks.k.v.forEach(([x,y]) => { x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); }));
+  const cx=(x0+x1)/2||0, cy=(y0+y1)/2||0;
+  items.forEach(it => { const k=it.ks.k; k.v=k.v.map(([x,y])=>[r2(x-cx),r2(y-cy)]); k.i=k.i.map(p=>p.map(r2)); k.o=k.o.map(p=>p.map(r2)); });
+  return items;
+}
+function textHeightRatio(str, fontIdx){ // glyph bbox height / font size
+  const font=fonts[fontIdx]&&fonts[fontIdx].font; if(!font||!str.trim()) return {h:0.7,w:0.6*Math.max(1,str.length)};
+  const bb=font.getPath(str.split('\n')[0],0,0,100).getBoundingBox();
+  return {h:Math.max(1,bb.y2-bb.y1)/100, w:Math.max(1,bb.x2-bb.x1)/100}; }
+
+const st = k => ({a:0,k});
+function kfAnim(frames, linear){
+  return {a:1, k: frames.map(([t,s],idx) => idx<frames.length-1
+    ? {t, s, i:{x:s.map(()=>linear?1:0.5), y:s.map(()=>1)}, o:{x:s.map(()=>linear?0:0.5), y:s.map(()=>0)}}
+    : {t, s})}; }
+const ANIMS=[['none','Нет'],['pulse','Пульсация'],['pop','Появление'],['bounce','Прыжки'],['float','Парение'],['shake','Покачивание'],['spin','Вращение'],['heartbeat','Сердцебиение'],['fade','Проявление'],['blink','Мигание']];
+function itemRange(o, a){ const A=a.ip||0, B=a.op||60; const ip=clampN(o.ip!=null?o.ip:A, A, B-1), op=clampN(o.op!=null?o.op:B, ip+1, B); return [ip, op]; }
+const clampN=(v,a,b)=>Math.min(b,Math.max(a,v));
+// transform of an added item (text or detail) incl. its animation; base = scale in % for the item's shapes
+function makeTr(o, a, base, amp){
+  const [ip,op]=itemRange(o,a), d=op-ip, R=o.rot||0, fx=o.flip?-1:1, O=o.opacity!=null?o.opacity:100;
+  const S=k=>[base*k*fx, base*k];
+  const tr={ty:'tr', p:st([o.x,o.y]), a:st([0,0]), s:st(S(1)), r:st(R), o:st(O), sk:st(0), sa:st(0)};
+  switch(o.anim){
+    case 'pulse': tr.s=kfAnim([[ip,S(1)],[ip+d/2,S(1.12)],[op,S(1)]]); break;
+    case 'pop': tr.s=kfAnim([[ip,S(0)],[ip+Math.min(14,d/3),S(1.15)],[ip+Math.min(22,d/2),S(1)]]); break;
+    case 'heartbeat': { const q=Math.min(d/4,14); tr.s=kfAnim([[ip,S(1)],[ip+q*0.6,S(1.18)],[ip+q*1.2,S(1)],[ip+q*1.8,S(1.12)],[ip+q*2.6,S(1)],[op,S(1)]]); break; }
+    case 'shake': tr.r=kfAnim([[ip,[R-7]],[ip+d/4,[R+7]],[ip+d/2,[R-7]],[ip+3*d/4,[R+7]],[op,[R-7]]]); break;
+    case 'spin': tr.r=kfAnim([[ip,[R]],[op,[R+360]]], true); break;
+    case 'fade': tr.o=kfAnim([[ip,[0]],[ip+Math.min(20,d/2),[O]]]); break;
+    case 'blink': tr.o=kfAnim([[ip,[O]],[ip+d/4,[O*0.15]],[ip+d/2,[O]],[ip+3*d/4,[O*0.15]],[op,[O]]]); break;
+    case 'bounce': tr.p=kfAnim([[ip,[o.x,o.y]],[ip+d/2,[o.x,o.y-amp]],[op,[o.x,o.y]]]); break;
+    case 'float': tr.p=kfAnim([[ip,[o.x,o.y]],[ip+d/4,[o.x,o.y-amp*0.4]],[ip+d/2,[o.x,o.y]],[ip+3*d/4,[o.x,o.y+amp*0.4]],[op,[o.x,o.y]]]); break;
+  }
+  return tr;
+}
+function shBox(items){ let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  items.forEach(it=>{ if(it.ty==='sh') it.ks.k.v.forEach(([x,y])=>{ x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); }); });
+  return isFinite(x0)?[x0,y0,x1,y1]:[0,0,0,0]; }
+function textGroup(t, a){
+  const it = [...textToShapes(t)];
+  const bb=shBox(it); t._w=bb[2]-bb[0]; t._h=bb[3]-bb[1];
+  it.push({ty:'fl', nm:'Fill', c:st([...fromHex(t.color),1]), o:st(100), r:1, bm:0});
+  if(t.strokeW>0) it.push({ty:'st', nm:'Stroke', c:st([...fromHex(t.strokeColor),1]), o:st(100), w:st(t.strokeW*2), lc:2, lj:2, ml:4, bm:0});
+  it.push(makeTr(t, a, 100, t.size*0.25));
+  return {ty:'gr', nm:'Надпись: '+t.text.slice(0,20), it, np:it.length, bm:0};
+}
+function detailGroup(d, a){
+  const k=100/Math.max(1,d.size); const it=[];
+  // SVG paints later elements on top, Lottie draws earlier items on top → reverse
+  [...d.parts].reverse().forEach((p,i)=>{
+    const fill = d.recolor ? d.color : p.fill;
+    const g=[...clone(p.sh)];
+    if(fill) g.push({ty:'fl', nm:'Fill', c:st([...fromHex(fill),1]), o:st(100), r:p.rule||1, bm:0});
+    if(d.strokeW>0) g.push({ty:'st', nm:'Stroke', c:st([...fromHex(d.strokeColor),1]), o:st(100), w:st(d.strokeW*2*k), lc:2, lj:2, ml:4, bm:0});
+    else if(p.stroke && p.sw>0) g.push({ty:'st', nm:'Stroke', c:st([...fromHex(p.stroke),1]), o:st(100), w:st(p.sw), lc:2, lj:2, ml:4, bm:0});
+    g.push({ty:'tr', p:st([0,0]), a:st([0,0]), s:st([100,100]), r:st(0), o:st(100), sk:st(0), sa:st(0)});
+    it.push({ty:'gr', nm:'Часть '+(i+1), it:g, np:g.length, bm:0});
+  });
+  d._w=d.size*(d.bw||100)/100; d._h=d.size*(d.bh||100)/100;
+  it.push(makeTr(d, a, d.size, d.size*0.3));
+  return {ty:'gr', nm:'Деталь: '+d.name, it, np:it.length, bm:0};
+}
+function itemLayer(o, a, ind, group, nm){
+  const [ip,op]=itemRange(o,a);
+  return {ddd:0, ind, ty:4, nm, sr:1, ks:{o:st(100), r:st(0), p:st([0,0,0]), a:st([0,0,0]), s:st([100,100,100])}, ao:0,
+    shapes:[group], ip, op, st:0, bm:0};
+}
+
+// ======================= SVG → Lottie shapes =======================
+function arcToCubics(x1,y1,rx,ry,phi,fa,fs,x2,y2){
+  if(!rx || !ry) return [[x1,y1,x2,y2,x2,y2]];
+  const rad=phi*Math.PI/180, cs=Math.cos(rad), sn=Math.sin(rad);
+  const dx=(x1-x2)/2, dy=(y1-y2)/2, x1p=cs*dx+sn*dy, y1p=-sn*dx+cs*dy;
+  rx=Math.abs(rx); ry=Math.abs(ry); const lam=x1p*x1p/(rx*rx)+y1p*y1p/(ry*ry); if(lam>1){ const s=Math.sqrt(lam); rx*=s; ry*=s; }
+  const sign=(!!fa===!!fs)?-1:1, num=rx*rx*ry*ry-rx*rx*y1p*y1p-ry*ry*x1p*x1p, den=rx*rx*y1p*y1p+ry*ry*x1p*x1p;
+  const co=sign*Math.sqrt(Math.max(0,num/(den||1))), cxp=co*rx*y1p/ry, cyp=-co*ry*x1p/rx;
+  const cx=cs*cxp-sn*cyp+(x1+x2)/2, cy=sn*cxp+cs*cyp+(y1+y2)/2;
+  const ang=(ux,uy,vx,vy)=>Math.atan2(ux*vy-uy*vx, ux*vx+uy*vy);
+  const t1=ang(1,0,(x1p-cxp)/rx,(y1p-cyp)/ry); let dt=ang((x1p-cxp)/rx,(y1p-cyp)/ry,(-x1p-cxp)/rx,(-y1p-cyp)/ry);
+  if(!fs && dt>0) dt-=2*Math.PI; else if(fs && dt<0) dt+=2*Math.PI;
+  const n=Math.max(1,Math.ceil(Math.abs(dt)/(Math.PI/2)-1e-9)), seg=dt/n, k=4/3*Math.tan(seg/4), res=[];
+  const pt=t=>[cx+rx*Math.cos(t)*cs-ry*Math.sin(t)*sn, cy+rx*Math.cos(t)*sn+ry*Math.sin(t)*cs];
+  const dr=t=>[-rx*Math.sin(t)*cs-ry*Math.cos(t)*sn, -rx*Math.sin(t)*sn+ry*Math.cos(t)*cs];
+  for(let j=0;j<n;j++){ const a0=t1+j*seg, b0=a0+seg, p0=pt(a0), p1=pt(b0), d0=dr(a0), d1=dr(b0);
+    res.push([p0[0]+k*d0[0],p0[1]+k*d0[1],p1[0]-k*d1[0],p1[1]-k*d1[1],p1[0],p1[1]]); }
+  return res;
+}
+// SVG path "d" → contours {v,i,o,c} (absolute coordinates, Lottie-style relative tangents)
+function parsePathD(d){
+  const tk=String(d).match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g)||[];
+  let i=0, cmd='', cx=0, cy=0, sx=0, sy=0, lc=null, lq=null, cur=null; const out=[];
+  const isCmd=s=>/^[a-zA-Z]$/.test(s), more=()=>i<tk.length && !isCmd(tk[i]), n=()=>parseFloat(tk[i++]);
+  const start=(x,y)=>{ cur={v:[[x,y]],i:[[0,0]],o:[[0,0]],c:false}; out.push(cur); };
+  const line=(x,y)=>{ if(!cur) start(cx,cy); cur.v.push([x,y]); cur.i.push([0,0]); cur.o.push([0,0]); };
+  const cubic=(x1,y1,x2,y2,x,y)=>{ if(!cur) start(cx,cy); const m=cur.v.length-1, p=cur.v[m]; cur.o[m]=[x1-p[0],y1-p[1]]; cur.v.push([x,y]); cur.i.push([x2-x,y2-y]); cur.o.push([0,0]); };
+  while(i<tk.length){
+    if(isCmd(tk[i])) cmd=tk[i++]; else if(!cmd) break;
+    const rel=cmd!==cmd.toUpperCase(); let C=cmd.toUpperCase();
+    if(C==='Z'){ if(cur){ cur.c=true; closeC(cur); } cur=null; cx=sx; cy=sy; lc=lq=null; continue; }
+    do{
+      if(C==='M'){ let x=n(),y=n(); if(rel){x+=cx;y+=cy;} start(x,y); cx=sx=x; cy=sy=y; C='L'; cmd=rel?'l':'L'; lc=lq=null; continue; }
+      if(C==='L'){ let x=n(),y=n(); if(rel){x+=cx;y+=cy;} line(x,y); cx=x; cy=y; lc=lq=null; }
+      else if(C==='H'){ let x=n(); if(rel)x+=cx; line(x,cy); cx=x; lc=lq=null; }
+      else if(C==='V'){ let y=n(); if(rel)y+=cy; line(cx,y); cy=y; lc=lq=null; }
+      else if(C==='C'){ const a=[n(),n(),n(),n(),n(),n()]; if(rel) for(let k=0;k<6;k++) a[k]+=k%2?cy:cx; cubic(...a); lc=[a[2],a[3]]; cx=a[4]; cy=a[5]; lq=null; }
+      else if(C==='S'){ const a=[n(),n(),n(),n()]; if(rel) for(let k=0;k<4;k++) a[k]+=k%2?cy:cx; const x1=lc?2*cx-lc[0]:cx, y1=lc?2*cy-lc[1]:cy; cubic(x1,y1,...a); lc=[a[0],a[1]]; cx=a[2]; cy=a[3]; lq=null; }
+      else if(C==='Q'||C==='T'){ let q; if(C==='Q'){ q=[n(),n(),n(),n()]; if(rel) for(let k=0;k<4;k++) q[k]+=k%2?cy:cx; }
+        else { let x=n(),y=n(); if(rel){x+=cx;y+=cy;} q=[lq?2*cx-lq[0]:cx, lq?2*cy-lq[1]:cy, x, y]; }
+        cubic(cx+2/3*(q[0]-cx), cy+2/3*(q[1]-cy), q[2]+2/3*(q[0]-q[2]), q[3]+2/3*(q[1]-q[3]), q[2], q[3]); lq=[q[0],q[1]]; cx=q[2]; cy=q[3]; lc=null; }
+      else if(C==='A'){ const a=[n(),n(),n(),n(),n(),n(),n()]; let x=a[5],y=a[6]; if(rel){x+=cx;y+=cy;} arcToCubics(cx,cy,a[0],a[1],a[2],a[3],a[4],x,y).forEach(c=>cubic(...c)); cx=x; cy=y; lc=lq=null; }
+      else { i++; }
+    } while(more());
+  }
+  return out.filter(c=>c.v.length>1);
+}
+function closeC(c){ const v=c.v, a=v[0], b=v[v.length-1]; if(v.length>1 && Math.abs(a[0]-b[0])<1e-3 && Math.abs(a[1]-b[1])<1e-3){ c.i[0]=c.i[c.i.length-1]; v.pop(); c.i.pop(); c.o.pop(); } }
+// parts: [{contours, fill, stroke, sw, rule}] → normalized into a 100×100 box centred on 0
+function normalizeParts(parts){
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  parts.forEach(p=>p.contours.forEach(c=>c.v.forEach(([x,y])=>{ x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); })));
+  if(!isFinite(x0)) throw new Error('В SVG нет фигур');
+  const w=x1-x0||1, h=y1-y0||1, s=100/Math.max(w,h), cx=(x0+x1)/2, cy=(y0+y1)/2;
+  const out=parts.map(p=>({fill:p.fill, stroke:p.stroke, sw:(p.sw||0)*s, rule:p.rule||1,
+    sh:p.contours.map(c=>({ty:'sh', ks:{a:0, k:{c:c.c, v:c.v.map(([x,y])=>[r2((x-cx)*s),r2((y-cy)*s)]), i:c.i.map(([x,y])=>[r2(x*s),r2(y*s)]), o:c.o.map(([x,y])=>[r2(x*s),r2(y*s)])}}}))}));
+  return {parts:out, bw:w*s, bh:h*s};
+}
+function cssColor(v, root){
+  if(!v || v==='none' || v==='transparent') return null;
+  const u=v.match(/url\(["']?#([^"')]+)/); if(u){ const g=root.querySelector('#'+CSS.escape(u[1])); const s=g&&g.querySelector('stop'); return s?cssColor(getComputedStyle(s).stopColor,root):'#888888'; }
+  const m=v.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/); if(m){ if(m[4]!==undefined && +m[4]===0) return null; return toHex([m[1]/255,m[2]/255,m[3]/255]); }
+  return v[0]==='#'&&v.length===7 ? v : null;
+}
+function svgToDetail(text){
+  const doc=new DOMParser().parseFromString(text,'image/svg+xml'); const svg=doc.querySelector('svg'); if(!svg) throw new Error('Файл не похож на SVG');
+  const host=document.createElement('div'); host.style.cssText='position:fixed;left:-99999px;top:0;width:10px;height:10px;overflow:hidden'; document.body.appendChild(host);
+  const node=document.importNode(svg,true); node.querySelectorAll('script,foreignObject').forEach(e=>e.remove()); host.appendChild(node);
+  try{
+    const parts=[];
+    node.querySelectorAll('path,rect,circle,ellipse,polygon,polyline,line').forEach(el=>{
+      if(el.closest('defs,clipPath,mask,symbol,pattern,marker')) return;
+      const cs=getComputedStyle(el); if(cs.display==='none'||cs.visibility==='hidden'||+cs.opacity===0) return;
+      const g=k=>el[k]&&el[k].baseVal?el[k].baseVal.value:0; let d=null; const tag=el.tagName.toLowerCase();
+      if(tag==='path') d=el.getAttribute('d');
+      else if(tag==='rect'){ const x=g('x'),y=g('y'),w=g('width'),h=g('height'); let rx=g('rx')||g('ry'), ry=g('ry')||rx; rx=Math.min(rx,w/2); ry=Math.min(ry,h/2);
+        d = rx ? `M${x+rx} ${y}H${x+w-rx}A${rx} ${ry} 0 0 1 ${x+w} ${y+ry}V${y+h-ry}A${rx} ${ry} 0 0 1 ${x+w-rx} ${y+h}H${x+rx}A${rx} ${ry} 0 0 1 ${x} ${y+h-ry}V${y+ry}A${rx} ${ry} 0 0 1 ${x+rx} ${y}Z` : `M${x} ${y}H${x+w}V${y+h}H${x}Z`; }
+      else if(tag==='circle'||tag==='ellipse'){ const cx=g('cx'),cy=g('cy'), rx=tag==='circle'?g('r'):g('rx'), ry=tag==='circle'?g('r'):g('ry');
+        d=`M${cx-rx} ${cy}A${rx} ${ry} 0 1 0 ${cx+rx} ${cy}A${rx} ${ry} 0 1 0 ${cx-rx} ${cy}Z`; }
+      else if(tag==='polygon'||tag==='polyline'){ const p=(el.getAttribute('points')||'').trim(); if(p) d='M'+p+(tag==='polygon'?'Z':''); }
+      else if(tag==='line') d=`M${g('x1')} ${g('y1')}L${g('x2')} ${g('y2')}`;
+      if(!d) return;
+      const m=el.getCTM()||new DOMMatrix(); const sc=Math.sqrt(Math.abs(m.a*m.d-m.b*m.c))||1;
+      const contours=parsePathD(d).map(c=>({c:c.c, v:c.v.map(([x,y])=>{ const q=new DOMPoint(x,y).matrixTransform(m); return [q.x,q.y]; }),
+        i:c.i.map(([x,y])=>[m.a*x+m.c*y, m.b*x+m.d*y]), o:c.o.map(([x,y])=>[m.a*x+m.c*y, m.b*x+m.d*y])}));
+      if(!contours.length) return;
+      const fill=cssColor(cs.fill,node), stroke=cssColor(cs.stroke,node), sw=(parseFloat(cs.strokeWidth)||0)*sc;
+      if(!fill && !(stroke&&sw)) return;
+      parts.push({contours, fill, stroke:stroke&&sw?stroke:null, sw, rule:cs.fillRule==='evenodd'?2:1});
+    });
+    return normalizeParts(parts);
+  } finally { host.remove(); }
+}
+function starD(n, inner){ let s=''; for(let k=0;k<n*2;k++){ const a=k/(n*2)*2*Math.PI-Math.PI/2, r=k%2?50*inner:50; s+=(k?'L':'M')+(50+Math.cos(a)*r).toFixed(2)+' '+(50+Math.sin(a)*r).toFixed(2); } return s+'Z'; }
+const LIB = {
+  heart:{n:'Сердце', d:'M50 88C20 66 4 50 4 30C4 15 16 5 29 5C38 5 46 10 50 18C54 10 62 5 71 5C84 5 96 15 96 30C96 50 80 66 50 88Z', c:'#ff3d6e'},
+  star:{n:'Звезда', d:starD(5,0.45), c:'#ffd33d'},
+  sparkle:{n:'Блёстка', d:'M50 0C53 35 65 47 100 50C65 53 53 65 50 100C47 65 35 53 0 50C35 47 47 35 50 0Z', c:'#fff6a8'},
+  circle:{n:'Круг', d:'M50 0C77.6 0 100 22.4 100 50C100 77.6 77.6 100 50 100C22.4 100 0 77.6 0 50C0 22.4 22.4 0 50 0Z', c:'#4f8cff'},
+  ring:{n:'Кольцо', d:'M50 0A50 50 0 1 0 50 100A50 50 0 1 0 50 0ZM50 22A28 28 0 1 1 50 78A28 28 0 1 1 50 22Z', c:'#4cd28a', rule:2},
+  square:{n:'Квадрат', d:'M20 0H80Q100 0 100 20V80Q100 100 80 100H20Q0 100 0 80V20Q0 0 20 0Z', c:'#9a6bff'},
+  triangle:{n:'Треугольник', d:'M50 5L95 90L5 90Z', c:'#ff9d3d'},
+  bubble:{n:'Реплика', d:'M15 8H85Q95 8 95 18V60Q95 70 85 70H45L24 92L28 70H15Q5 70 5 60V18Q5 8 15 8Z', c:'#ffffff'},
+  cloud:{n:'Облако', d:'M25 80A18 18 0 0 1 22 44A26 26 0 0 1 72 34A22 22 0 0 1 78 80Z', c:'#e8f1ff'},
+  arrow:{n:'Стрелка', d:'M0 38H60V14L100 50L60 86V62H0Z', c:'#ff3d7f'},
+  bolt:{n:'Молния', d:'M58 0L15 58H45L38 100L85 38H55Z', c:'#ffe066'},
+  crown:{n:'Корона', d:'M6 82L10 26L32 52L50 14L68 52L90 26L94 82Z', c:'#ffc83d'},
+  drop:{n:'Капля', d:'M50 0C50 0 85 45 85 65C85 85 70 100 50 100C30 100 15 85 15 65C15 45 50 0 50 0Z', c:'#3dbbff'},
+  moon:{n:'Луна', d:'M62 4A47 47 0 1 0 96 72A37 37 0 1 1 62 4Z', c:'#ffe9a8'},
+  plus:{n:'Плюс', d:'M38 0H62V38H100V62H62V100H38V62H0V38H38Z', c:'#4cd28a'},
+  flower:{n:'Цветок', d:'M50 30A16 16 0 1 1 66 14A16 16 0 1 1 86 40A16 16 0 1 1 74 64A16 16 0 1 1 50 80A16 16 0 1 1 26 64A16 16 0 1 1 14 40A16 16 0 1 1 34 14A16 16 0 1 1 50 30Z', c:'#ff7ab6'},
+  fire:{n:'Огонь', d:'M50 100C27 100 14 84 14 64C14 44 30 34 34 14C42 26 45 36 45 46C53 40 57 26 54 4C73 20 86 42 86 64C86 84 73 100 50 100Z', c:'#ff6a2b'},
+  burst:{n:'Взрыв', d:starD(12,0.7), c:'#ffd33d'},
+  note:{n:'Нота', d:'M40 10L88 0V68A14 12 0 1 1 78 57V22L50 28V78A14 12 0 1 1 40 67Z', c:'#ffffff'},
+  check:{n:'Галочка', d:'M8 52L22 38L40 56L80 14L94 28L40 84Z', c:'#4cd28a'},
+};
+const libCache={};
+function libParts(id){ if(!libCache[id]){ const L=LIB[id]; libCache[id]=normalizeParts([{contours:parsePathD(L.d), fill:L.c, rule:L.rule||1}]); } return clone(libCache[id]); }
+function partsToD(parts){ return parts.map(p=>p.sh.map(s=>{ const k=s.ks.k; let d=''; k.v.forEach((v,j)=>{ if(!j){ d+=`M${v[0]} ${v[1]}`; return; } const pv=k.v[j-1], po=k.o[j-1], vi=k.i[j]; d+=`C${pv[0]+po[0]} ${pv[1]+po[1]} ${v[0]+vi[0]} ${v[1]+vi[1]} ${v[0]} ${v[1]}`; });
+  if(k.c && k.v.length){ const n=k.v.length-1, pv=k.v[n], po=k.o[n], v=k.v[0], vi=k.i[0]; d+=`C${pv[0]+po[0]} ${pv[1]+po[1]} ${v[0]+vi[0]} ${v[1]+vi[1]} ${v[0]} ${v[1]}Z`; } return d; }).join('')); }
+function miniSvg(o){ const ds=partsToD(o.parts); return `<svg class="mini" viewBox="-55 -55 110 110">${ds.map((d,i)=>`<path d="${d}" fill="${o.recolor?o.color:(o.parts[i].fill||'none')}" fill-rule="${o.parts[i].rule===2?'evenodd':'nonzero'}" stroke="${o.parts[i].stroke||'none'}"/>`).join('')}</svg>`; }
+function hideGeom(o){ if(!o) return;
+  if(o.ty==='sh') o.ks={a:0,k:{c:true,v:[],i:[],o:[]}};
+  else if(o.ty==='el'||o.ty==='rc') o.s={a:0,k:[0,0]};
+  else if(o.ty==='sr'){ o.or={a:0,k:0}; o.ir={a:0,k:0}; } }
+
+// ======================= build & render =======================
+function build(tag){
+  const a = clone(original);
+  visitColors(a, (get,set) => { const c=get(); const hex=toHex(c);
+    if(colorMap[hex] || adjust.h||adjust.s||adjust.l) set(finalColor(hex)); });
+  const tl = collectTextLayers(a);
+  for(const idx in nativeEdits){ const L=tl[idx]; if(!L) continue; const e=nativeEdits[idx];
+    L.t.d.k.forEach(kf => { if(!kf.s) return; if(e.t!=null) kf.s.t=e.t.replace(/\n/g,'\r'); if(e.s!=null) kf.s.s=e.s; if(e.fc) kf.s.fc=fromHex(e.fc); }); }
+  texts.forEach(t => (t.hides||[]).forEach(p => hideGeom(getByPath(a,p))));
+  if(tag){ tagMap={}; let n=0; allLayers(a).forEach(({L,path}) => { if(L.ty===4){ const id='tl'+(n++); L.ln=id; tagMap[id]=path; } }); }
+  (a.layers||[]).forEach((L,i) => { if(hiddenLayers.has(i)) L.hd = true; });
+  const live = texts.filter(t=>t.text.trim());
+  // replacements: insert next to the original group (deepest first so paths stay valid)
+  live.filter(t=>t.host).sort((x,y)=>y.host.arr.length-x.host.arr.length || y.host.idx-x.host.idx).forEach(t => {
+    const arr=getByPath(a,t.host.arr); if(!Array.isArray(arr)) return;
+    const g=textGroup(t,a);
+    arr.splice(t.host.idx, 0, t.host.tr ? {ty:'gr', nm:'Замена текста', it:[g, clone(t.host.tr)], np:2, bm:0} : g); });
+  let ind = Math.max(0, ...(a.layers||[]).map(l=>l.ind||0)) + 1;
+  const tops = [...live.filter(t=>!t.host).map(t=>({o:t, g:()=>textGroup(t,a), nm:'Надпись: '+t.text.slice(0,20)})),
+                ...details.map(d=>({o:d, g:()=>detailGroup(d,a), nm:'Деталь: '+d.name}))].sort((x,y)=>(x.o.z||0)-(y.o.z||0));
+  const added = tops.map(x=>itemLayer(x.o, a, ind++, x.g(), x.nm));
+  a.layers = [...added.reverse(), ...(a.layers||[])]; // highest z on top
+  return a;
+}
+let rTimer=null;
+function scheduleRender(){ if(rTimer) return; rTimer=setTimeout(()=>{ rTimer=null; render(); }, 35); }
+function render(){
+  if(!original) return;
+  clearTimeout(rTimer); rTimer=null;
+  current = build(false); pushHist();
+  const frame = anim ? anim.currentFrame : 0;
+  if(anim) anim.destroy();
+  anim = lottie.loadAnimation({container:$('lottie'), renderer:'svg', loop:true, autoplay:false, animationData:build(true)});
+  anim.setSpeed($('speed').value/100);
+  anim.addEventListener('enterFrame', onFrame);
+  if(paused) anim.goToAndStop(frame, true); else anim.goToAndPlay(frame, true);
+  updateInfo(); drawBoxes(); drawItemBoxes();
+}
+function onFrame(){ const f=Math.floor(anim.currentFrame); $('frame').value=f; $('frameLbl').textContent=f+' / '+Math.floor(anim.totalFrames-1); }
+function setPaused(p){ paused=p; if(anim){ p?anim.pause():anim.play(); } $('playBtn').textContent=p?'▶':'⏸'; }
+
+let infoTimer=null;
+function updateInfo(){ clearTimeout(infoTimer); infoTimer=setTimeout(async ()=>{
+  const a=current; const blob=await gzip(JSON.stringify(a)); const kb=blob.size/1024;
+  const fps=a.fr, dur=((a.op-a.ip)/a.fr);
+  const chk = (ok, txt) => `<span class="${ok?'ok':'bad'}">${txt}</span>`;
+  $('info').innerHTML = `${esc(fileName)} · ${chk(a.w===512&&a.h===512, a.w+'×'+a.h)} · ${chk(fps===60||fps===30, fps+' fps')} · ${chk(dur<=3.01, dur.toFixed(2)+' с')} · ${chk(kb<=64, kb.toFixed(1)+' КБ')}`
+    + (kb>64 ? '<br><span class="bad">Telegram принимает .tgs до 64 КБ</span>' : '');
+}, 150); }
+
+// ======================= loading =======================
+async function loadFile(file){
+  try{
+    const buf = await file.arrayBuffer(); const b = new Uint8Array(buf);
+    const txt = (b[0]===0x1f && b[1]===0x8b) ? await gunzip(buf) : new TextDecoder().decode(buf);
+    const data = JSON.parse(txt);
+    if(!data.layers) throw new Error('Это не Lottie-анимация');
+    original = data; fileName = file.name.replace(/\.(tgs|json)$/i,'');
+    resetEdits();
+    if(anim){ anim.destroy(); anim=null; } setPaused(false);
+    $('drop').style.display='none';
+    ['saveTgs','saveJson','undoAll','playBtn','frame','ocrBtn','areaBtn'].forEach(id=>$(id).disabled=false);
+    $('frame').max = Math.max(0,(data.op-data.ip)-1);
+    HIST.st=[]; HIST.i=-1;
+    rebuildUI(); render(); toast('Загружено: '+file.name);
+  }catch(e){ console.error(e); toast('Ошибка: '+e.message); throw e; }
+}
+function resetEdits(){
+  colorMap={}; hiddenLayers=new Set(); nativeEdits={}; texts=[]; details=[]; zc=0; selItem=null; adjust={h:0,s:0,l:0};
+  ocrLines=[]; results=[]; $('ocrStatus').textContent='';
+  ['hue','sat','lig'].forEach(id=>{$(id).value=0;}); updateAdjLabels(); }
+function rebuildUI(){ buildPalette(); buildLayers(); buildNative(); buildTextList(); buildDetailList(); updateAddBtn(); runSearch(); }
+
+// ======================= undo / redo =======================
+const HIST={st:[], i:-1}; let hTimer=null;
+const snapState=()=>JSON.stringify({colorMap, adjust, hidden:[...hiddenLayers], nativeEdits, texts, details, zc});
+function pushHist(){ clearTimeout(hTimer); hTimer=setTimeout(()=>{ const s=snapState(); if(HIST.st[HIST.i]===s) return;
+  HIST.st=HIST.st.slice(0,HIST.i+1); HIST.st.push(s); if(HIST.st.length>120) HIST.st.shift(); HIST.i=HIST.st.length-1; updUndo(); }, 300); }
+function updUndo(){ $('undoBtn').disabled=HIST.i<=0; $('redoBtn').disabled=HIST.i>=HIST.st.length-1; }
+function restoreState(s){ const o=JSON.parse(s); colorMap=o.colorMap; adjust=o.adjust; hiddenLayers=new Set(o.hidden); nativeEdits=o.nativeEdits; texts=o.texts; details=o.details; zc=o.zc;
+  $('hue').value=adjust.h; $('sat').value=adjust.s; $('lig').value=adjust.l; updateAdjLabels();
+  if(selItem) selItem=findItem(selItem.id,true); rebuildUI(); render(); updUndo(); }
+function undo(){ if(!original || HIST.i<=0) return; clearTimeout(hTimer); HIST.i--; restoreState(HIST.st[HIST.i]); toast('Отменено'); }
+function redo(){ if(!original || HIST.i>=HIST.st.length-1) return; clearTimeout(hTimer); HIST.i++; restoreState(HIST.st[HIST.i]); toast('Повторено'); }
+$('undoBtn').onclick=undo; $('redoBtn').onclick=redo;
+
+// ======================= palette UI =======================
+let swatchEls = {}, paletteCounts = {};
+function buildPalette(){
+  const counts = {};
+  visitColors(original, get => { const h=toHex(get()); counts[h]=(counts[h]||0)+1; });
+  const list = Object.entries(counts).sort((a,b)=>b[1]-a[1]); paletteCounts=counts;
+  const box=$('palette'); box.innerHTML=''; swatchEls={};
+  if(!list.length){ box.innerHTML='<div class="empty">Цвета не найдены</div>'; return; }
+  for(const [hex,n] of list){
+    const d=document.createElement('div'); d.className='sw';
+    d.innerHTML=`<span class="orig" style="background:${hex}" title="Исходный ${hex}"></span><span class="rst" title="Вернуть">✕</span>
+      <input type="color" value="${hex}"><span class="meta">${hex} ×${n}</span>`;
+    const inp=d.querySelector('input');
+    inp.addEventListener('input', () => { if(inp.value===hex) delete colorMap[hex]; else colorMap[hex]=inp.value;
+      d.classList.toggle('changed', !!colorMap[hex]); d.querySelector('.meta').textContent=inp.value+' ×'+n; scheduleRender(); });
+    d.querySelector('.rst').onclick = () => { delete colorMap[hex]; inp.value=hex; d.classList.remove('changed'); d.querySelector('.meta').textContent=hex+' ×'+n; scheduleRender(); };
+    if(colorMap[hex]){ inp.value=colorMap[hex]; d.classList.add('changed'); d.querySelector('.meta').textContent=colorMap[hex]+' ×'+n; }
+    box.appendChild(d); swatchEls[hex]=d;
+  }
+}
+$('lottie').addEventListener('click', e => {
+  if(!original) return;
+  let el=e.target, col=null;
+  while(el && el!==$('lottie') && !col){
+    for(const attr of ['fill','stroke']){ const v=el.getAttribute && el.getAttribute(attr);
+      if(v && v!=='none' && !v.startsWith('url')){ col=v; break; } }
+    el=el.parentNode; }
+  if(!col) return;
+  const m = col.match(/rgb\((\d+),\s*(\d+),\s*(\d+)/); let rgb;
+  if(m) rgb=[+m[1],+m[2],+m[3]]; else if(col[0]==='#') rgb=fromHex(col).map(v=>v*255); else return;
+  let best=null, bd=1e9;
+  for(const hex in swatchEls){ const f=finalColor(hex).map(v=>v*255);
+    const dd=(f[0]-rgb[0])**2+(f[1]-rgb[1])**2+(f[2]-rgb[2])**2; if(dd<bd){bd=dd;best=hex;} }
+  if(best && bd<300){ switchTab('colors'); const s=swatchEls[best]; s.scrollIntoView({block:'center',behavior:'smooth'});
+    s.classList.add('flash'); setTimeout(()=>s.classList.remove('flash'),1200); }
+});
+function updateAdjLabels(){ $('hueV').textContent=$('hue').value+'°'; $('satV').textContent=$('sat').value; $('ligV').textContent=$('lig').value; }
+['hue','sat','lig'].forEach(id => $(id).addEventListener('input', () => {
+  adjust={h:+$('hue').value, s:+$('sat').value, l:+$('lig').value}; updateAdjLabels(); scheduleRender(); }));
+['hue','sat','lig'].forEach(id => $(id).addEventListener('dblclick', () => { $(id).value=0; $(id).dispatchEvent(new Event('input')); }));
+
+// ======================= layers UI =======================
+function buildLayers(){
+  const box=$('layerList'); box.innerHTML='';
+  (original.layers||[]).forEach((L,i) => {
+    const types={0:'precomp',1:'solid',2:'image',3:'null',4:'shape',5:'text'};
+    const r=document.createElement('label'); r.className='layer';
+    r.innerHTML=`<input type="checkbox" ${L.hd||hiddenLayers.has(i)?'':'checked'}><span>${esc(L.nm||'Слой '+(i+1))}</span><small>${types[L.ty]||L.ty}</small>`;
+    r.querySelector('input').onchange = e => { if(e.target.checked) hiddenLayers.delete(i); else hiddenLayers.add(i); scheduleRender(); };
+    box.appendChild(r);
+  });
+}
+function buildNative(){
+  const tl = collectTextLayers(original); $('nativeWrap').style.display = tl.length?'':'none';
+  const box=$('nativeList'); box.innerHTML='';
+  tl.forEach((L,idx) => { const s=(L.t.d.k[0]||{}).s||{};
+    const e = nativeEdits[idx] = nativeEdits[idx] || {};
+    const c=document.createElement('div'); c.className='card';
+    c.innerHTML=`<div class="top"><b>${esc(L.nm||'Текст')}</b><input type="color" value="${e.fc||(s.fc?toHex(s.fc):'#ffffff')}"></div>
+      <textarea>${esc(e.t!=null?e.t:(s.t||'').replace(/\r/g,'\n'))}</textarea>
+      <div class="row"><label>Размер</label><input type="number" value="${e.s||s.s||40}" min="1"></div>`;
+    c.querySelector('textarea').oninput = ev => { e.t=ev.target.value; scheduleRender(); };
+    c.querySelector('input[type=color]').oninput = ev => { e.fc=ev.target.value; scheduleRender(); };
+    c.querySelector('input[type=number]').oninput = ev => { e.s=+ev.target.value; scheduleRender(); };
+    box.appendChild(c);
+  });
+}
+function nativeText(idx){ const L=collectTextLayers(original)[idx]; const e=nativeEdits[idx]||{};
+  return e.t!=null ? e.t : (((L.t.d.k[0]||{}).s||{}).t||'').replace(/\r/g,'\n'); }
+
+// ======================= text UI =======================
+function updateAddBtn(){ $('addText').disabled = !(original && curFont>=0); }
+function addFont(name, font){ fonts.push({name, font}); curFont=fonts.length-1; $('fontName').textContent='Текущий шрифт: '+name; updateAddBtn(); if(texts.length) buildTextList(); }
+async function loadFontBuffer(buf, name){ try{ addFont(name, opentype.parse(buf)); toast('Шрифт: '+name); }catch(e){ toast('Не удалось прочитать шрифт: '+e.message); } }
+
+fetch('https://cdn.jsdelivr.net/gh/googlefonts/roboto@main/src/hinted/Roboto-Bold.ttf')
+  .then(r=>r.arrayBuffer()).then(b=>{ addFont('Roboto Bold', opentype.parse(b)); })
+  .catch(()=>{ $('fontName').textContent='Шрифт не загружен — выберите файл шрифта'; });
+
+$('fontFile').onchange = async e => { const f=e.target.files[0]; if(f) loadFontBuffer(await f.arrayBuffer(), f.name.replace(/\.\w+$/,'')); e.target.value=''; };
+let sysFontList=[];
+$('sysFonts').onclick = async () => {
+  if(!window.queryLocalFonts){ toast('Браузер не поддерживает — выберите файл из C:\\Windows\\Fonts'); return; }
+  try{ sysFontList = await queryLocalFonts(); }catch(e){ toast('Доступ к шрифтам запрещён'); return; }
+  const sel=$('sysFontSel'); sel.innerHTML='<option value="">— выберите шрифт —</option>' +
+    sysFontList.map((f,i)=>`<option value="${i}">${esc(f.fullName)}</option>`).join(''); sel.style.display='';
+};
+$('sysFontSel').onchange = async e => { const f=sysFontList[e.target.value]; if(!f) return;
+  const blob = await f.blob(); loadFontBuffer(await blob.arrayBuffer(), f.fullName); };
+
+// ======================= added items: texts & details =======================
+const newId = () => 1 + Math.max(0, ...texts.map(t=>Math.floor(+t.id)||0), ...details.map(d=>+d.id||0));
+const topItems = () => [...texts.filter(t=>!t.host), ...details].sort((a,b)=>(a.z||0)-(b.z||0));
+function findItem(id, quiet){ const o=[...texts,...details].find(x=>String(x.id)===String(id)); if(!o && !quiet) throw new Error('Элемент не найден: '+id); return o||null; }
+function newTextItem(txt){ const W=original.w||512, H=original.h||512;
+  return {id:newId(), kind:'text', text:txt, font:curFont, size:Math.round(W*0.14), color:'#ffffff', strokeColor:'#000000', strokeW:4,
+    x:W/2, y:H*0.85, rot:0, opacity:100, anim:'none', z:++zc}; }
+function newDetail(shape){ const L=LIB[shape]; if(!L) throw new Error('Нет такой фигуры: '+shape+'. Есть: '+Object.keys(LIB).join(', '));
+  const W=original.w||512, H=original.h||512, np=libParts(shape);
+  return {id:newId(), kind:'detail', name:L.n, shape, parts:np.parts, bw:np.bw, bh:np.bh, recolor:true, color:L.c, strokeColor:'#000000', strokeW:0,
+    size:Math.round(W*0.25), x:W/2, y:H/2, rot:0, opacity:100, anim:'none', flip:false, z:++zc}; }
+function svgDetail(text, name){ const np=svgToDetail(text); const W=original.w||512, H=original.h||512;
+  const first=(np.parts.find(p=>p.fill)||{}).fill||'#ffffff';
+  return {id:newId(), kind:'detail', name:name||'SVG', shape:'svg', parts:np.parts, bw:np.bw, bh:np.bh, recolor:false, color:first, strokeColor:'#000000', strokeW:0,
+    size:Math.round(W*0.4), x:W/2, y:H/2, rot:0, opacity:100, anim:'none', flip:false, z:++zc}; }
+function addSparkles(count=6, color='#fff6a8'){ const W=original.w||512, H=original.h||512, F=Math.round(original.op-original.ip), ip0=original.ip||0, made=[];
+  for(let k=0;k<count;k++){ const a=k/count*2*Math.PI+0.4, r=W*(0.36+0.06*(k%2)); const d=newDetail('sparkle');
+    Object.assign(d,{color, size:Math.round(W*(0.07+0.05*((k*37)%3)/2)), x:Math.round(W/2+Math.cos(a)*r), y:Math.round(H/2+Math.sin(a)*r*0.9),
+      anim:k%2?'blink':'pop', ip:ip0+Math.round((k*F/count)*0.5), name:'Блёстка '+(k+1)}); details.push(d); made.push(d); }
+  buildDetailList(); render(); return made; }
+
+$('addText').onclick = () => {
+  const txt=$('newText').value; if(!txt.trim()) return toast('Введите текст');
+  const t=newTextItem(txt); texts.push(t); selItem=t; buildTextList(); render();
+};
+const rng=(lbl,k,mn,mx,step,v)=>`<div class="row"><label>${lbl}</label><input type="range" data-k="${k}" min="${mn}" max="${mx}" step="${step}" value="${v}"><span class="val" data-v="${k}">${Math.round(v)}</span></div>`;
+const NUMK=new Set(['size','x','y','rot','strokeW','font','opacity','ip','op']);
+function commonControls(o){
+  const W=original?original.w:512, H=original?original.h:512, ip0=original?original.ip:0, F=original?Math.round(original.op-original.ip):60;
+  const xr=o.host?[Math.round(o.x-W/2),Math.round(o.x+W/2)]:[0,W], yr=o.host?[Math.round(o.y-H/2),Math.round(o.y+H/2)]:[0,H];
+  return `${rng('X','x',xr[0],xr[1],1,o.x)}${rng('Y','y',yr[0],yr[1],1,o.y)}${rng('Поворот','rot',-180,180,1,o.rot||0)}${rng('Непрозрачн.','opacity',0,100,1,o.opacity??100)}
+    <div class="row"><label>Анимация</label><select data-k="anim">${ANIMS.map(([v,n])=>`<option value="${v}" ${o.anim===v?'selected':''}>${n}</option>`).join('')}</select></div>
+    ${o.host?'':rng('Появляется','ip',ip0,ip0+F-1,1,o.ip??ip0)+rng('Исчезает','op',ip0+1,ip0+F,1,o.op??ip0+F)}`;
+}
+function itemTools(o){ return `<div class="tools">${o.host?'':'<button data-act="up" title="Выше остальных">▲</button><button data-act="down" title="Ниже">▼</button><button data-act="dup" title="Дублировать">⧉</button>'}<button class="danger" data-act="del" title="${o.hides?'Вернуть оригинал':'Удалить'}">${o.hides?'↺ Оригинал':'✕'}</button></div>`; }
+function wireCard(c, o){
+  c.dataset.id=o.id; if(selItem===o) c.classList.add('sel');
+  c.addEventListener('mousedown', e=>{ if(!e.target.closest('input,select,textarea,button')) selectItem(o); });
+  c.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>itemAction(o,b.dataset.act));
+  c.querySelectorAll('[data-k]').forEach(inp=>inp.addEventListener('input',()=>{
+    const k=inp.dataset.k; o[k] = inp.type==='checkbox' ? inp.checked : NUMK.has(k) ? +inp.value : inp.value;
+    if(k==='text') c.querySelector('.top b').textContent=o.text;
+    if(k==='recolor'){ buildDetailList(); }
+    const vv=c.querySelector(`[data-v="${k}"]`); if(vv) vv.textContent=Math.round(+inp.value);
+    if(k==='color' && o.kind==='detail'){ const m=c.querySelector('.mini'); if(m) m.outerHTML=miniSvg(o); }
+    scheduleRender(); }));
+}
+function itemAction(o, act){
+  const arr = o.kind==='detail' ? details : texts;
+  if(act==='del'){ arr.splice(arr.indexOf(o),1); if(selItem===o) selItem=null; }
+  if(act==='dup'){ const c=clone(o); c.id=newId(); c.x+=20; c.y+=20; c.z=++zc; delete c.hides; delete c.host; delete c.origin; arr.push(c); selItem=c; }
+  if(act==='up'||act==='down'){ const tops=topItems(), i=tops.indexOf(o), j=act==='up'?i+1:i-1; if(j>=0 && j<tops.length){ const z=tops[j].z; tops[j].z=o.z; o.z=z; } }
+  buildTextList(); buildDetailList(); render(); if(o.kind!=='detail') setTimeout(runSearch,60);
+}
+function selectItem(o){ selItem=o; document.querySelectorAll('.card[data-id]').forEach(c=>c.classList.toggle('sel', !!selItem && c.dataset.id===String(selItem.id))); drawItemBoxes(); }
+function buildTextList(){
+  const box=$('textList'); box.innerHTML='';
+  if(!texts.length){ box.innerHTML='<div class="empty">Пока нет надписей</div>'; return; }
+  const W=original?original.w:512;
+  texts.forEach(t => {
+    const c=document.createElement('div'); c.className='card';
+    const fontOpts = fonts.map((f,i)=>`<option value="${i}" ${i===t.font?'selected':''}>${esc(f.name)}</option>`).join('');
+    c.innerHTML=`<div class="top"><b>${esc(t.text)}</b>${itemTools(t)}</div>
+      ${t.origin?`<div class="sub">заменяет «${esc(t.origin)}» · встроено в слой</div>`:''}
+      <textarea data-k="text">${esc(t.text)}</textarea>
+      <div class="row"><label>Шрифт</label><select data-k="font">${fontOpts}</select></div>
+      <div class="row"><label>Цвет</label><input type="color" data-k="color" value="${t.color}">
+        <label style="min-width:0;margin-left:8px">Обводка</label><input type="color" data-k="strokeColor" value="${t.strokeColor}"></div>
+      ${rng('Толщина обв.','strokeW',0,20,0.5,t.strokeW)}
+      ${rng('Размер','size',4,Math.round(Math.max(W*0.5,t.size*2)),1,t.size)}
+      ${commonControls(t)}`;
+    wireCard(c,t); box.appendChild(c);
+  });
+}
+function buildDetailList(){
+  const box=$('detailList'); box.innerHTML='';
+  if(!details.length){ box.innerHTML='<div class="empty">Пока нет деталей. Нажмите на фигуру в библиотеке выше.</div>'; return; }
+  const W=original?original.w:512;
+  [...details].sort((a,b)=>(b.z||0)-(a.z||0)).forEach(d => {
+    const c=document.createElement('div'); c.className='card'; const multi=d.shape==='svg';
+    c.innerHTML=`<div class="top">${miniSvg(d)}<b>${esc(d.name)}</b>${itemTools(d)}</div>
+      <div class="row">${d.recolor?`<label>Цвет</label><input type="color" data-k="color" value="${d.color}">`:'<label>Цвета</label><span class="hint" style="margin:0">исходные</span>'}
+        ${multi?`<label class="chk" style="margin-left:auto"><input type="checkbox" data-k="recolor" ${d.recolor?'checked':''}> один цвет</label>`:''}</div>
+      <div class="row"><label>Обводка</label><input type="color" data-k="strokeColor" value="${d.strokeColor}"><label class="chk" style="margin-left:auto"><input type="checkbox" data-k="flip" ${d.flip?'checked':''}> отразить</label></div>
+      ${rng('Толщина обв.','strokeW',0,20,0.5,d.strokeW)}
+      ${rng('Размер','size',4,Math.round(Math.max(W,d.size*2)),1,d.size)}
+      ${commonControls(d)}`;
+    wireCard(c,d); box.appendChild(c);
+  });
+}
+$('libGrid').innerHTML = Object.entries(LIB).map(([k,L])=>`<button data-shape="${k}" title="${esc(L.n)}"><svg viewBox="-4 -4 108 108"><path d="${L.d}" fill="${L.c}" fill-rule="${L.rule===2?'evenodd':'nonzero'}" stroke="#0006" stroke-width="2"/></svg>${esc(L.n)}</button>`).join('');
+$('libGrid').onclick = e => { const b=e.target.closest('[data-shape]'); if(!b) return; if(!original) return toast('Сначала откройте стикер');
+  const d=newDetail(b.dataset.shape); details.push(d); selItem=d; buildDetailList(); render(); toast('Добавлено: '+d.name+' — перетащите её мышкой'); };
+$('svgFile').onchange = async e => { const f=e.target.files[0]; e.target.value=''; if(!f) return; if(!original) return toast('Сначала откройте стикер');
+  try{ const d=svgDetail(await f.text(), f.name.replace(/\.svg$/i,'')); details.push(d); selItem=d; buildDetailList(); render(); toast('SVG добавлен: '+d.parts.length+' частей'); }
+  catch(err){ toast('Не удалось прочитать SVG: '+err.message); } };
+$('sparkBtn').onclick = () => { if(!original) return toast('Сначала откройте стикер'); addSparkles(); toast('Добавлены блёстки'); };
+
+// boxes of added items over the preview: click to select, drag to move
+let itemDrag=null;
+function drawItemBoxes(){
+  const ov=$('overlay'); ov.querySelectorAll('.ibox').forEach(b=>b.remove());
+  if(!anim || !original || !$('lottie').querySelector('svg')) return;
+  const tab=document.querySelector('.tab.on'); if(!tab || !['tab-texts','tab-details'].includes(tab.id)) return;
+  for(const o of topItems()){
+    if(o.kind!=='detail' && !o.text.trim()) continue;
+    const w=o._w||40, h=o._h||40; const [x0,y0]=animToView(o.x-w/2,o.y-h/2), [x1,y1]=animToView(o.x+w/2,o.y+h/2);
+    const b=document.createElement('div'); b.className='ibox'+(selItem===o?' sel':''); b.dataset.id=o.id;
+    b.innerHTML=`<span>${esc(o.kind==='detail'?o.name:o.text.slice(0,24))}</span>`;
+    Object.assign(b.style,{left:(x0-4)+'px', top:(y0-4)+'px', width:(x1-x0+8)+'px', height:(y1-y0+8)+'px', transform:`rotate(${o.rot||0}deg)`});
+    b.addEventListener('mousedown', e=>{ if(e.button!==0) return; e.preventDefault(); e.stopPropagation(); selectItem(o);
+      const a=viewToAnim(0,0), c=viewToAnim(100,0); itemDrag={o, sx:e.clientX, sy:e.clientY, x0:o.x, y0:o.y, k:(c[0]-a[0])/100, moved:false}; });
+    ov.appendChild(b);
+  }
+}
+addEventListener('mousemove', e=>{ if(!itemDrag) return; const d=itemDrag; let dx=e.clientX-d.sx, dy=e.clientY-d.sy;
+  if(e.shiftKey){ if(Math.abs(dx)>Math.abs(dy)) dy=0; else dx=0; }
+  d.moved=true; d.o.x=Math.round(d.x0+dx*d.k); d.o.y=Math.round(d.y0+dy*d.k); scheduleRender(); });
+addEventListener('mouseup', ()=>{ if(!itemDrag) return; const m=itemDrag.moved; itemDrag=null; if(m){ buildTextList(); buildDetailList(); } });
+
+
+
+// ======================= geometry (for smart replace) =======================
+function valAt(p, f, def){
+  if(!p) return def;
+  if(p.s===true && p.x) return [num(valAt(p.x,f,0)), num(valAt(p.y,f,0))]; // split position
+  if(p.a!==1 || !Array.isArray(p.k) || typeof p.k[0]!=='object' || p.k[0]===null) return p.k===undefined?def:p.k;
+  const ks=p.k; if(f<=ks[0].t) return ks[0].s;
+  for(let i=0;i<ks.length-1;i++){ const k0=ks[i], k1=ks[i+1];
+    if(f<k1.t){ const s=k0.s, e=k0.e||k1.s; if(k0.h||!e||!Array.isArray(s)) return s;
+      const u=(f-k0.t)/(k1.t-k0.t||1); return s.map((v,j)=>typeof v==='number'? v+(e[j]-v)*u : v); } }
+  const last=ks[ks.length-1], prev=ks[ks.length-2]; return last.s || (prev && (prev.e||prev.s)) || def; }
+const num = v => Array.isArray(v) ? v[0] : (v||0);
+function trMatrix(tr, f){
+  const p=valAt(tr.p,f,[0,0]), a=valAt(tr.a,f,[0,0]), s=valAt(tr.s,f,[100,100]), r=num(valAt(tr.r,f,0));
+  return new DOMMatrix().translate(p[0],p[1]).rotate(r).scale(s[0]/100,s[1]/100).translate(-a[0],-a[1]); }
+function geomBox(g, f){
+  const pts=[];
+  if(g.ty==='sh'){ let shp = g.ks.a===1 ? valAt(g.ks,f,null) : g.ks.k; if(Array.isArray(shp)) shp=shp[0];
+    if(!shp||!shp.v||!shp.v.length) return null;
+    shp.v.forEach((v,i)=>{ pts.push(v); if(shp.i&&shp.i[i]) pts.push([v[0]+shp.i[i][0],v[1]+shp.i[i][1]]); if(shp.o&&shp.o[i]) pts.push([v[0]+shp.o[i][0],v[1]+shp.o[i][1]]); }); }
+  else if(g.ty==='el'||g.ty==='rc'){ const p=valAt(g.p,f,[0,0]), s=valAt(g.s,f,[0,0]); if(!s[0]&&!s[1]) return null;
+    pts.push([p[0]-s[0]/2,p[1]-s[1]/2],[p[0]+s[0]/2,p[1]+s[1]/2]); }
+  else if(g.ty==='sr'){ const p=valAt(g.p,f,[0,0]), r=num(valAt(g.or,f,0)); if(!r) return null; pts.push([p[0]-r,p[1]-r],[p[0]+r,p[1]+r]); }
+  return pts.length ? pts : null; }
+function styleOf(it, inh, f){
+  const out={...inh};
+  for(const s of it){
+    if(s.ty==='fl' && !out._fl){ out.fill=toHex(valAt(s.c,f,[1,1,1])); out._fl=1; }
+    if(s.ty==='gf' && !out._fl){ out.fill=out.fill||'#ffffff'; out._fl=1; }
+    if(s.ty==='st' && !out._st){ out.stroke=toHex(valAt(s.c,f,[0,0,0])); out.sw=num(valAt(s.w,f,0)); out._st=1; } }
+  return out; }
+// all visible geometry of shape layers with bounding boxes in animation (viewBox) coordinates
+function collectGeoms(){
+  const svg=$('lottie').querySelector('svg'); if(!svg) return [];
+  const inv=new DOMMatrix(toArr(svg.getScreenCTM())).inverse();
+  const f=(original.ip||0)+anim.currentFrame;
+  const hiddenKeys=new Set(texts.flatMap(t=>(t.hides||[]).map(p=>p.join('.'))));
+  const out=[];
+  for(const id in tagMap){
+    const lp=tagMap[id], L=getByPath(original,lp); if(!L||!L.shapes) continue;
+    $('lottie').querySelectorAll(`[id="${id}"]`).forEach(el => {
+      const r=el.getBoundingClientRect(); if(!r.width && !r.height) return;
+      const M=inv.multiply(new DOMMatrix(toArr(el.getScreenCTM())));
+      const lf=f-(L.st||0);
+      (function walk(it, base, Mg, inh){
+        const tr=it.find(x=>x.ty==='tr'); const M2 = tr ? Mg.multiply(trMatrix(tr,lf)) : Mg;
+        const sty=styleOf(it, {fill:inh.fill, stroke:inh.stroke, sw:inh.sw}, lf);
+        const scl=Math.sqrt(Math.abs(M2.a*M2.d-M2.b*M2.c));
+        it.forEach((g,i) => {
+          if(g.hd) return; const p=[...base,i];
+          if(g.ty==='gr' && Array.isArray(g.it)) return walk(g.it, [...p,'it'], M2, sty);
+          if(!['sh','el','rc','sr'].includes(g.ty) || hiddenKeys.has(p.join('.'))) return;
+          const pts=geomBox(g,lf); if(!pts) return;
+          let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+          pts.forEach(([x,y])=>{ const q=M2.transformPoint(new DOMPoint(x,y)); x0=Math.min(x0,q.x); y0=Math.min(y0,q.y); x1=Math.max(x1,q.x); y1=Math.max(y1,q.y); });
+          out.push({path:p, layer:lp, host:base, tr, M:M2, box:[x0,y0,x1,y1], fill:sty.fill, stroke:sty.stroke, sw:(sty.sw||0)*scl});
+        });
+      })(L.shapes, [...lp,'shapes'], M, {});
+    });
+  }
+  return out; }
+const toArr = m => [m.a,m.b,m.c,m.d,m.e,m.f];
+const area = b => Math.max(0,b[2]-b[0])*Math.max(0,b[3]-b[1]);
+const inter = (a,b) => area([Math.max(a[0],b[0]),Math.max(a[1],b[1]),Math.min(a[2],b[2]),Math.min(a[3],b[3])]);
+const union = bs => bs.reduce((u,b)=>[Math.min(u[0],b[0]),Math.min(u[1],b[1]),Math.max(u[2],b[2]),Math.max(u[3],b[3])],[Infinity,Infinity,-Infinity,-Infinity]);
+const mostCommon = arr => { const c={}; arr.filter(Boolean).forEach(v=>c[v]=(c[v]||0)+1); return Object.entries(c).sort((a,b)=>b[1]-a[1]).map(e=>e[0])[0]; };
+
+// replace whatever text shapes lie inside rect R (viewBox coords) with newText
+function smartReplaceArea(R, oldText, newText){
+  if(curFont<0) return toast('Сначала загрузите шрифт (вкладка «Надписи»)'), false;
+  if(!newText || !newText.trim()) return toast('Введите текст замены'), false;
+  if(ocrLines.length && Math.abs(anim.currentFrame-ocrFrame)>0.5){ setPaused(true); anim.goToAndStop(ocrFrame,true); }
+  const rw=R[2]-R[0], rh=R[3]-R[1], pad=Math.max(rw,rh)*0.08+2;
+  const Rx=[R[0]-pad,R[1]-pad,R[2]+pad,R[3]+pad];
+  const geoms = collectGeoms().filter(g => { const a=area(g.box); const bw=g.box[2]-g.box[0], bh=g.box[3]-g.box[1];
+    return a>0 && inter(g.box,Rx)/a>=0.6 && bw<=rw*1.25+pad*2 && bh<=rh*1.8+pad*2; });
+  if(!geoms.length){ toast('В этой области не найдено фигур текста'); return false; }
+  // the text goes next to the group that holds most of the filled glyphs (inherits its transform & animation)
+  const byHost={}; geoms.forEach(g=>{ const k=g.host.join('.'); (byHost[k]=byHost[k]||[]).push(g); });
+  const hostKey=Object.keys(byHost).sort((a,b)=>byHost[b].filter(g=>g.fill).length-byHost[a].filter(g=>g.fill).length)[0];
+  const main=byHost[hostKey]; const M=main[0].M, Minv=M.inverse();
+  const hp=main[0].host; let host;
+  if(hp[hp.length-1]==='it'){ const gp=hp.slice(0,-1); host={arr:gp.slice(0,-1), idx:gp[gp.length-1], tr:main[0].tr?clone(main[0].tr):null}; }
+  else host={arr:hp, idx:0, tr:null};
+  const ub=union(main.map(g=>g.box)), all=union(geoms.map(g=>g.box));
+  const scl=Math.sqrt(Math.abs(M.a*M.d-M.b*M.c))||1;
+  const color = mostCommon(main.map(g=>g.fill)) || '#ffffff';
+  let strokeColor = mostCommon(geoms.map(g=>g.stroke)), strokeW = Math.max(0,...geoms.filter(g=>g.stroke).map(g=>g.sw/2))/scl;
+  if(!strokeColor){ // outline made as a separate filled copy below the text
+    const other = mostCommon(geoms.filter(g=>g.fill && g.fill!==color).map(g=>g.fill));
+    if(other){ strokeColor=other; strokeW=Math.max(1,((all[3]-all[1])-(ub[3]-ub[1]))/2)/scl; } }
+  const hLocal=(ub[3]-ub[1])/scl, wLocal=(ub[2]-ub[0])/scl;
+  const ref=textHeightRatio(oldText||newText, curFont), nr=textHeightRatio(newText, curFont);
+  let size = hLocal/ref.h;
+  if(!oldText) size = Math.min(size, wLocal/nr.w);
+  // keep the new text inside the sticker: shrink if too wide, nudge if it sticks out
+  const SW=original.w||512, maxW=SW*0.94;
+  if(nr.w*size*scl > maxW) size = maxW/(nr.w*scl);
+  const half=nr.w*size*scl/2; let cxA=(ub[0]+ub[2])/2;
+  cxA=Math.min(Math.max(cxA, SW*0.03+half), SW*0.97-half);
+  const c = Minv.transformPoint(new DOMPoint(cxA,(ub[1]+ub[3])/2));
+  texts.push({id:newId(), kind:'text', opacity:100, text:newText, font:curFont, size:Math.round(size*10)/10, color,
+    strokeColor:strokeColor||'#000000', strokeW:Math.round((strokeColor?strokeW:0)*10)/10,
+    x:Math.round(c.x*10)/10, y:Math.round(c.y*10)/10, rot:0, anim:'none',
+    host, hides:geoms.map(g=>g.path), origin:oldText||'выделенная область'});
+  buildTextList(); render();
+  return true;
+}
+
+// ======================= OCR =======================
+async function snapshot(bg, k){
+  const svg=$('lottie').querySelector('svg'); const W=original.w, H=original.h;
+  const cl=svg.cloneNode(true); cl.setAttribute('width',W*k); cl.setAttribute('height',H*k); cl.removeAttribute('style');
+  cl.setAttribute('xmlns','http://www.w3.org/2000/svg');
+  const img=new Image(); img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(cl));
+  await img.decode();
+  const cv=document.createElement('canvas'); cv.width=W*k; cv.height=H*k; const ctx=cv.getContext('2d');
+  if(bg){ ctx.fillStyle=bg; ctx.fillRect(0,0,cv.width,cv.height); } ctx.drawImage(img,0,0); return cv; }
+const iou = (a,b) => { const i=inter(a,b); return i/(area(a)+area(b)-i||1); };
+const statusRu = s => ({'loading tesseract core':'Загрузка движка','initializing tesseract':'Запуск','loading language traineddata':'Загрузка языков',
+  'initializing api':'Подготовка','recognizing text':'Распознавание'}[s]||s);
+$('ocrBtn').onclick = () => doOCR().catch(()=>{});
+async function doOCR(){
+  if(!anim) throw new Error('Стикер не открыт'); const btn=$('ocrBtn'); btn.disabled=true; setPaused(true);
+  const S=t=>$('ocrStatus').textContent=t;
+  try{
+    if(!ocrWorker){ S('Загрузка распознавания…');
+      ocrWorker = await Tesseract.createWorker(['rus','eng'], 1, {logger:m=>{ if(m.status) S(statusRu(m.status)+(m.progress?' '+Math.round(m.progress*100)+'%':'')); }}); }
+    ocrFrame=anim.currentFrame; const k=2; const found=[];
+    for(const bg of ['#ffffff','#000000','#808080']){
+      const cv=await snapshot(bg,k); const {data}=await ocrWorker.recognize(cv);
+      for(const ln of (data.lines||[])){
+        const words=(ln.words||[]).filter(w=>w.confidence>35 && /[\p{L}\p{N}]/u.test(w.text))
+          .map(w=>({text:w.text.trim(), conf:w.confidence, box:[w.bbox.x0/k,w.bbox.y0/k,w.bbox.x1/k,w.bbox.y1/k]}));
+        if(!words.length) continue;
+        const line={text:words.map(w=>w.text).join(' '), words, box:union(words.map(w=>w.box)), conf:words.reduce((s,w)=>s+w.conf,0)/words.length};
+        const dup=found.findIndex(o=>iou(o.box,line.box)>0.4);
+        if(dup<0) found.push(line); else if(line.conf>found[dup].conf) found[dup]=line;
+      }
+    }
+    ocrLines=found.sort((a,b)=>a.box[1]-b.box[1]);
+    S(ocrLines.length ? `Найдено строк: ${ocrLines.length}` : 'Текст не найден. Попробуйте другой кадр или «Выделить область».');
+    runSearch();
+  }catch(e){ console.error(e); S('Ошибка распознавания: '+e.message); btn.disabled=false; throw e; }
+  btn.disabled=false;
+  return ocrLines;
+}
+
+// ======================= smart search =======================
+const EQ=[['а','a'],['в','b'],['е','ё','e'],['з','3'],['к','k'],['м','m'],['н','h'],['о','o','0'],['р','p'],['с','c'],['т','t'],['у','y'],['х','x'],['и','й'],['ь','b'],['ш','щ'],['l','i','1','|']];
+function smartRegex(q){
+  const parts=[...q.trim()].map(ch => {
+    if(/\s/.test(ch)) return '\\s+';
+    const lo=ch.toLowerCase(); const g=EQ.find(g=>g.includes(lo));
+    const set=new Set(g?g:[lo]); [...set].forEach(c=>set.add(c.toUpperCase()));
+    return '['+[...set].map(c=>c.replace(/[\]\\^-]/g,'\\$&')).join('')+']';
+  });
+  return new RegExp(parts.join('').replace(/(\\s\+)+/g,'\\s+'),'gu'); }
+function norm(s){ let r=s.toLowerCase();
+  for(const g of EQ) for(const c of g.slice(1)) r=r.split(c).join(g[0]);
+  return r.replace(/[^\p{L}\p{N} ]/gu,'').replace(/\s+/g,' ').trim(); }
+function lev(a,b){ const m=a.length,n=b.length; if(!m) return n; if(!n) return m;
+  let prev=Array.from({length:n+1},(_,j)=>j);
+  for(let i=1;i<=m;i++){ const cur=[i]; for(let j=1;j<=n;j++) cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1)); prev=cur; }
+  return prev[n]; }
+const sim=(a,b)=>1-lev(a,b)/Math.max(a.length,b.length,1);
+function keepCase(found, repl){
+  if(!$('keepCase').checked) return repl;
+  if(found===found.toUpperCase() && found!==found.toLowerCase()) return repl.toUpperCase();
+  if(found[0] && found[0]===found[0].toUpperCase() && found[0]!==found[0].toLowerCase()) return repl[0].toUpperCase()+repl.slice(1);
+  if(found===found.toLowerCase()) return repl.toLowerCase();
+  return repl; }
+const doReplace=(str,re,repl)=>str.replace(re, m=>keepCase(m,repl));
+const hlText=(str,re)=> re ? esc(str).replace(new RegExp(re.source,'gu'), m=>`<mark>${m}</mark>`) : esc(str);
+
+function runSearch(){
+  const q=$('findIn').value, repl=$('replIn').value; results=[];
+  const re = q.trim() ? smartRegex(q) : null; const nq=norm(q);
+  // 1) recognized text on the sticker
+  ocrLines.forEach((ln,li) => {
+    if(!re){ results.push({kind:'ocr', line:li, text:ln.text, box:ln.box, conf:ln.conf, newText:repl}); return; }
+    const W=ln.words, qn=q.trim().split(/\s+/).length, cands=[];
+    for(let i=0;i<W.length;i++) for(let L=1;L<=Math.min(qn+1,W.length-i);L++){
+      const span=W.slice(i,i+L), txt=span.map(w=>w.text).join(' ');
+      re.lastIndex=0; let score = re.test(txt) ? 2-L*0.01 : 0, exact=score>0;
+      if(!exact && $('fuzzy').checked){ const s=sim(norm(txt),nq); if(s>=0.7 && L>=qn-1) score=s-L*0.01; }
+      if(score>0) cands.push({i,L,score,txt,exact,span});
+    }
+    cands.sort((a,b)=>b.score-a.score); const used=new Set(), picked=[];
+    for(const c of cands){ const idx=[...Array(c.L).keys()].map(k=>c.i+k); if(idx.some(k=>used.has(k))) continue; idx.forEach(k=>used.add(k)); picked.push(c); }
+    if(!picked.length) return;
+    // the whole line is re-typeset, so longer/shorter replacements keep a proper layout
+    const html=[], out=[];
+    for(let i=0;i<W.length;){
+      const c=picked.find(p=>p.i===i);
+      if(c){ html.push(`<mark>${esc(c.txt)}</mark>`); re.lastIndex=0;
+        out.push(c.exact ? doReplace(c.txt,re,repl) : keepCase(c.txt,repl)); i+=c.L; }
+      else { html.push(esc(W[i].text)); out.push(W[i].text); i++; } }
+    results.push({kind:'ocr', line:li, text:ln.text, html:html.join(' '), box:ln.box, conf:ln.conf,
+      exact:picked.every(p=>p.exact), newText: repl ? out.filter(Boolean).join(' ') : ''});
+  });
+  // 2) text you added + 3) real text layers in the file
+  if(re){
+    texts.forEach(t => { re.lastIndex=0; if(re.test(t.text)) results.push({kind:'added', t, text:t.text, newText:repl?doReplace(t.text,re,repl):''}); });
+    collectTextLayers(original).forEach((L,idx) => { const s=nativeText(idx); re.lastIndex=0;
+      if(re.test(s)) results.push({kind:'native', idx, text:s, newText:repl?doReplace(s,re,repl):''}); });
+  }
+  showResults(re);
+}
+function showResults(re){
+  const box=$('results'); box.innerHTML='';
+  if(!results.length){
+    box.innerHTML=`<div class="empty">${!ocrLines.length && !texts.length ? 'Сначала нажмите «Распознать текст на кадре».' : 'Ничего не найдено.'}</div>`;
+    drawBoxes(); return; }
+  const src={ocr:'на стикере (распознано)', added:'ваша надпись', native:'текстовый слой'};
+  results.forEach((r,i) => {
+    const d=document.createElement('div'); d.className='res';
+    d.innerHTML=`<div class="txt"><div class="src">${src[r.kind]}${r.conf?` · ${Math.round(r.conf)}%`:''}${r.kind==='ocr'&&re&&!r.exact?' · похоже':''}</div>
+      <div>${r.html || hlText(r.text,re)}</div>${r.newText?`<div class="arrow">→ ${esc(r.newText)}</div>`:''}</div>
+      <button ${r.newText?'':'disabled'}>Заменить</button>`;
+    d.onmouseenter=()=>highlight(i,true); d.onmouseleave=()=>highlight(i,false);
+    d.querySelector('button').onclick=()=>{ applyResult(r); runSearch(); };
+    box.appendChild(d);
+  });
+  drawBoxes();
+}
+function applyResult(r){
+  if(r.kind==='added'){ r.t.text=r.newText; buildTextList(); scheduleRender(); return true; }
+  if(r.kind==='native'){ (nativeEdits[r.idx]=nativeEdits[r.idx]||{}).t=r.newText; buildNative(); scheduleRender(); return true; }
+  if(r.kind==='ocr'){ const ok=smartReplaceArea(r.box, r.text, r.newText);
+    if(ok){ ocrLines.splice(r.line,1); toast('Заменено: «'+r.text+'» → «'+r.newText+'»'); }
+    return ok; }
+}
+$('replAll').onclick = () => {
+  if(!$('replIn').value) return toast('Введите текст в поле «На что заменить»');
+  if(!$('findIn').value.trim()) return toast('Введите, что найти');
+  const list=[...results].filter(r=>r.newText).sort((a,b)=>(b.line||0)-(a.line||0)); let n=0;
+  // ocr replacements need an up-to-date picture between steps
+  (async()=>{ for(const r of list){ if(applyResult(r)) n++; await sleep(80); } runSearch(); toast('Заменено: '+n); })();
+};
+let sTimer=null; ['findIn','replIn'].forEach(id=>$(id).addEventListener('input',()=>{ clearTimeout(sTimer); sTimer=setTimeout(runSearch,150); }));
+['fuzzy','keepCase'].forEach(id=>$(id).onchange=runSearch);
+
+// ======================= overlay (boxes & area selection) =======================
+function animToView(x,y){ const svg=$('lottie').querySelector('svg'); const vr=$('view').getBoundingClientRect();
+  const p=new DOMPoint(x,y).matrixTransform(new DOMMatrix(toArr(svg.getScreenCTM()))); return [p.x-vr.left, p.y-vr.top]; }
+function viewToAnim(x,y){ const svg=$('lottie').querySelector('svg'); const vr=$('view').getBoundingClientRect();
+  const p=new DOMPoint(x+vr.left,y+vr.top).matrixTransform(new DOMMatrix(toArr(svg.getScreenCTM())).inverse()); return [p.x,p.y]; }
+function drawBoxes(){
+  const ov=$('overlay'); ov.querySelectorAll('.box:not(.sel)').forEach(b=>b.remove());
+  if(!anim || !$('lottie').querySelector('svg') || !$('tab-search').classList.contains('on')) return;
+  results.forEach((r,i) => { if(!r.box) return;
+    const [x0,y0]=animToView(r.box[0],r.box[1]), [x1,y1]=animToView(r.box[2],r.box[3]);
+    const b=document.createElement('div'); b.className='box'; b.dataset.i=i;
+    Object.assign(b.style,{left:x0-3+'px',top:y0-3+'px',width:x1-x0+6+'px',height:y1-y0+6+'px'}); ov.appendChild(b); }); }
+function highlight(i,on){ const b=$('overlay').querySelector(`.box[data-i="${i}"]`); if(b) b.classList.toggle('hl',on); }
+
+let areaMode=false, dragStart=null, selBox=null;
+$('areaBtn').onclick = () => { areaMode=!areaMode; $('areaBtn').classList.toggle('active',areaMode); $('overlay').classList.toggle('area',areaMode);
+  if(areaMode){ setPaused(true); toast('Обведите текст на стикере мышкой'); } };
+$('overlay').addEventListener('mousedown', e => { if(!areaMode) return; const vr=$('view').getBoundingClientRect();
+  dragStart=[e.clientX-vr.left, e.clientY-vr.top]; selBox=document.createElement('div'); selBox.className='box sel'; $('overlay').appendChild(selBox); });
+addEventListener('mousemove', e => { if(!dragStart) return; const vr=$('view').getBoundingClientRect();
+  const x=e.clientX-vr.left, y=e.clientY-vr.top;
+  Object.assign(selBox.style,{left:Math.min(x,dragStart[0])+'px',top:Math.min(y,dragStart[1])+'px',width:Math.abs(x-dragStart[0])+'px',height:Math.abs(y-dragStart[1])+'px'}); });
+addEventListener('mouseup', e => { if(!dragStart) return; const vr=$('view').getBoundingClientRect();
+  const x=e.clientX-vr.left, y=e.clientY-vr.top, s=dragStart; dragStart=null; selBox.remove();
+  $('areaBtn').click();
+  if(Math.abs(x-s[0])<6 || Math.abs(y-s[1])<6) return;
+  const a=viewToAnim(Math.min(x,s[0]),Math.min(y,s[1])), b=viewToAnim(Math.max(x,s[0]),Math.max(y,s[1]));
+  let txt=$('replIn').value; if(!txt) txt=prompt('Новый текст для выделенной области:'); if(!txt) return;
+  if(smartReplaceArea([a[0],a[1],b[0],b[1]], null, txt)){ toast('Область заменена'); runSearch(); } });
+
+// ======================= misc UI =======================
+function switchTab(name){ document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===name));
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id==='tab-'+name)); drawBoxes(); drawItemBoxes(); }
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+$('fileIn').onchange = e => { if(e.target.files[0]) loadFile(e.target.files[0]); e.target.value=''; };
+$('bgSel').onchange = e => { $('view').className = e.target.value; };
+$('playBtn').onclick = () => { if(anim) setPaused(!paused); };
+$('frame').oninput = e => { if(!anim) return; setPaused(true); anim.goToAndStop(+e.target.value, true); onFrame(); };
+$('speed').oninput = e => { $('speedV').textContent=e.target.value+'%'; if(anim) anim.setSpeed(e.target.value/100); };
+$('undoAll').onclick = () => { if(!original) return; if(!confirm('Сбросить все изменения?')) return;
+  resetEdits(); rebuildUI(); render(); };
+addEventListener('resize', ()=>{ drawBoxes(); drawItemBoxes(); });
+
+function download(blob, name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }
+$('saveTgs').onclick = async () => { if(!current) return; download(await gzip(JSON.stringify(current)), fileName+'_edited.tgs'); toast('Сохранено .tgs'); };
+$('saveJson').onclick = () => { if(!current) return; download(new Blob([JSON.stringify(current)],{type:'application/json'}), fileName+'_edited.json'); };
+
+let dc=0;
+addEventListener('dragenter', e=>{ e.preventDefault(); dc++; document.body.classList.add('dragging'); });
+addEventListener('dragleave', e=>{ if(--dc<=0){ dc=0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', e=>e.preventDefault());
+addEventListener('drop', e=>{ e.preventDefault(); dc=0; document.body.classList.remove('dragging'); const f=e.dataTransfer.files[0]; if(f) loadFile(f); });
+addEventListener('keydown', e=>{
+  const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName); const ctrl=e.ctrlKey||e.metaKey, k=e.key.toLowerCase();
+  if(typing) return;
+  if(ctrl && (k==='z'||k==='я')){ e.preventDefault(); e.shiftKey?redo():undo(); return; }
+  if(ctrl && (k==='y'||k==='н')){ e.preventDefault(); redo(); return; }
+  if(e.code==='Space'){ e.preventDefault(); $('playBtn').click(); return; }
+  if(!selItem || selItem.host) return;
+  if(e.key==='Delete'||e.key==='Backspace'){ e.preventDefault(); itemAction(selItem,'del'); return; }
+  if(ctrl && (k==='d'||k==='в')){ e.preventDefault(); itemAction(selItem,'dup'); return; }
+  const step=e.shiftKey?10:1, mv={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
+  if(mv){ e.preventDefault(); selItem.x+=mv[0]; selItem.y+=mv[1]; scheduleRender(); clearTimeout(window._kt); window._kt=setTimeout(()=>{ buildTextList(); buildDetailList(); },400); }
+});
+
+// ======================= Claude (MCP) bridge =======================
+// The local MCP server (mcp/server.js) listens on 127.0.0.1:47821; this page long-polls it for commands.
+const b64ToBytes = b64 => Uint8Array.from(atob(b64), c=>c.charCodeAt(0));
+const blobToB64 = blob => new Promise(r=>{ const fr=new FileReader(); fr.onload=()=>r(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
+const normHex = h => { h=String(h||'').trim().toLowerCase(); if(/^#?[0-9a-f]{3}$/.test(h)){ h=h.replace('#',''); h='#'+h.split('').map(c=>c+c).join(''); } if(!h.startsWith('#')) h='#'+h; if(!/^#[0-9a-f]{6}$/.test(h)) throw new Error('Цвет должен быть #rrggbb: '+h); return h; };
+const needSticker = () => { if(!original) throw new Error('Стикер не открыт. Используйте tgs_open.'); };
+function mapItemProps(a){ const o={}; const M={x:'x',y:'y',size:'size',color:'color',stroke_color:'strokeColor',stroke_width:'strokeW',rotation:'rot',opacity:'opacity',animation:'anim',start_frame:'ip',end_frame:'op',flip:'flip',recolor:'recolor',text:'text',name:'name'};
+  for(const k in a){ if(M[k] && a[k]!==undefined && a[k]!==null) o[M[k]] = (k==='color'||k==='stroke_color') ? normHex(a[k]) : a[k]; }
+  if(o.anim && !ANIMS.some(x=>x[0]===o.anim)) throw new Error('Нет анимации '+o.anim+'. Есть: '+ANIMS.map(x=>x[0]).join(', '));
+  return o; }
+const itemInfo = o => ({id:o.id, kind:o.kind||'text', ...(o.kind==='detail'?{name:o.name, shape:o.shape, recolor:o.recolor}:{text:o.text, replaces:o.origin||undefined, inside_original_layer:!!o.host}),
+  x:Math.round(o.x), y:Math.round(o.y), size:o.size, color:o.color, stroke_color:o.strokeColor, stroke_width:o.strokeW, rotation:o.rot||0, opacity:o.opacity??100, animation:o.anim, start_frame:o.ip, end_frame:o.op});
+async function stickerStats(){ const blob=await gzip(JSON.stringify(current)); const kb=Math.round(blob.size/102.4)/10; const a=current, dur=(a.op-a.ip)/a.fr, w=[];
+  if(a.w!==512||a.h!==512) w.push('размер не 512×512'); if(dur>3.01) w.push('длительность больше 3 с'); if(kb>64) w.push('файл больше 64 КБ'); if(a.fr!==60 && a.fr!==30) w.push('частота не 30/60 fps');
+  return {blob, kb, ok:!w.length, warnings:w}; }
+async function tgsInfo(){ needSticker(); const s=await stickerStats();
+  return {file:fileName, width:original.w, height:original.h, fps:original.fr, first_frame:original.ip, frames:Math.round(original.op-original.ip), duration_s:+((original.op-original.ip)/original.fr).toFixed(2),
+    size_kb:s.kb, telegram_ok:s.ok, warnings:s.warnings,
+    palette:Object.entries(paletteCounts).sort((a,b)=>b[1]-a[1]).map(([hex,n])=>({color:hex, now:colorMap[hex]||hex, uses:n})), adjust,
+    layers:(original.layers||[]).map((L,i)=>({index:i, name:L.nm||'', hidden:!!L.hd||hiddenLayers.has(i)})),
+    texts:texts.map(itemInfo), details:details.map(itemInfo), recognized_text:ocrLines.map(l=>l.text), fonts:fonts.map(f=>f.name)}; }
+const HANDLERS = {
+  info: tgsInfo,
+  async open({name,b64}){ await loadFile(new File([b64ToBytes(b64)], name||'sticker.tgs')); return tgsInfo(); },
+  async preview({frame, background}){ needSticker(); setPaused(true);
+    const f=frame!=null?clampN(+frame,0,Math.round(original.op-original.ip)-1):Math.floor(anim.currentFrame); anim.goToAndStop(f,true); onFrame();
+    const bg = background==='transparent' ? null : background==='white' ? '#ffffff' : background==='dark' ? '#0e1621' : (background ? normHex(background) : '#2b2f36');
+    const cv=await snapshot(bg,1); return {png:cv.toDataURL('image/png').split(',')[1], frame:f, frames:Math.round(original.op-original.ip)}; },
+  set_color({from,to}){ needSticker(); const f=normHex(from); if(!paletteCounts[f]) throw new Error('Цвета '+f+' нет в палитре. Есть: '+Object.keys(paletteCounts).join(', '));
+    if(!to || normHex(to)===f) delete colorMap[f]; else colorMap[f]=normHex(to); buildPalette(); render(); return {ok:true, palette_color:f, now:colorMap[f]||f}; },
+  adjust({hue,saturation,lightness}){ needSticker(); adjust={h:+hue||0, s:+saturation||0, l:+lightness||0}; $('hue').value=adjust.h; $('sat').value=adjust.s; $('lig').value=adjust.l; updateAdjLabels(); render(); return {ok:true, adjust}; },
+  reset_colors(){ needSticker(); colorMap={}; adjust={h:0,s:0,l:0}; ['hue','sat','lig'].forEach(id=>$(id).value=0); updateAdjLabels(); buildPalette(); render(); return {ok:true}; },
+  add_text(a){ needSticker(); if(curFont<0) throw new Error('Шрифт ещё не загружен'); if(!a.text) throw new Error('Нужен text');
+    const t=newTextItem(a.text); Object.assign(t, mapItemProps(a)); texts.push(t); selItem=t; buildTextList(); render(); return itemInfo(t); },
+  list_shapes(){ return Object.entries(LIB).map(([id,L])=>({id, name:L.n, default_color:L.c})); },
+  add_detail(a){ needSticker(); const d=newDetail(a.shape); Object.assign(d, mapItemProps(a)); details.push(d); selItem=d; buildDetailList(); render(); return itemInfo(d); },
+  add_svg(a){ needSticker(); const d=svgDetail(a.svg, a.name||'SVG'); Object.assign(d, mapItemProps(a)); details.push(d); selItem=d; buildDetailList(); render(); return {...itemInfo(d), parts:d.parts.length}; },
+  add_sparkles({count,color}){ needSticker(); return addSparkles(Math.max(1,Math.min(30,count||6)), color?normHex(color):undefined).map(itemInfo); },
+  update_item(a){ needSticker(); const o=findItem(a.id); const p=mapItemProps(a); if(o.kind==='detail') delete p.text; Object.assign(o,p); buildTextList(); buildDetailList(); render(); return itemInfo(o); },
+  remove_item({id}){ needSticker(); const o=findItem(id); itemAction(o,'del'); return {ok:true, removed:id}; },
+  async recognize_text({frame}){ needSticker(); if(frame!=null){ setPaused(true); anim.goToAndStop(+frame,true); onFrame(); }
+    const lines=await doOCR(); return lines.map(l=>({text:l.text, confidence:Math.round(l.conf), box:l.box.map(Math.round)})); },
+  replace_text({find, replace, keep_case}){ needSticker(); $('findIn').value=find; $('replIn').value=replace; $('keepCase').checked=keep_case!==false; runSearch();
+    const list=results.filter(r=>r.newText).sort((a,b)=>(b.line||0)-(a.line||0)); const done=[];
+    for(const r of list){ if(applyResult(r)) done.push({where:r.kind==='ocr'?'на стикере (фигуры)':r.kind==='added'?'добавленная надпись':'текстовый слой', from:r.text, to:r.newText}); }
+    runSearch();
+    return {replaced:done.length, changes:done, hint: done.length?undefined:(ocrLines.length?'Совпадений нет':'Совпадений нет. Если текст нарисован фигурами, сначала вызовите tgs_recognize_text.')}; },
+  hide_layer({index, hidden}){ needSticker(); if(!original.layers[index]) throw new Error('Нет слоя '+index); if(hidden===false) hiddenLayers.delete(index); else hiddenLayers.add(index); buildLayers(); render(); return {ok:true}; },
+  undo(){ undo(); return {ok:true}; }, redo(){ redo(); return {ok:true}; },
+  async export({format}){ needSticker(); render(); const s=await stickerStats();
+    if(format==='json') return {b64:btoa(unescape(encodeURIComponent(JSON.stringify(current)))), size_kb:s.kb, telegram_ok:s.ok, warnings:s.warnings};
+    return {b64:await blobToB64(s.blob), size_kb:s.kb, telegram_ok:s.ok, warnings:s.warnings}; },
+  async run_js({code}){ return await (0,eval)('(async()=>{'+code+'\n})()'); },
+};
+function startBridge(app, handlers){
+  const URL0='http://127.0.0.1:47821'; let on=null;
+  const set=v=>{ if(on===v) return; on=v; const c=$('claudeChip'); if(c){ c.classList.toggle('on',v); c.title=v?'Claude подключён: может управлять программой через MCP':'Claude не подключён (MCP-сервер не запущен)'; } };
+  let queue=Promise.resolve();   // commands run strictly one after another
+  const run=async cmd=>{ let result=null, error=null;
+    try{ const h=handlers[cmd.name]; if(!h) throw new Error('Неизвестная команда: '+cmd.name); result=await h(cmd.args||{}); if(result===undefined) result={ok:true}; }
+    catch(e){ error=(e&&e.message)||String(e); }
+    return {id:cmd.id, result, error}; };
+  // Inside the Windows app (WebView2) the window itself talks to the bridge and relays messages.
+  if(window.chrome && window.chrome.webview){
+    window.chrome.webview.addEventListener('message', async e=>{ let m; try{ m=JSON.parse(e.data); }catch(err){ return; }
+      if(m && m.__bridge!==undefined){ set(!!m.__bridge); return; }
+      if(!m || m.id===undefined) return; queue=queue.then(async()=>{ window.chrome.webview.postMessage(JSON.stringify(await run(m))); }); });
+    return;
+  }
+  (async()=>{ let fails=0;
+    for(;;){
+      try{
+        const r=await fetch(URL0+'/poll?app='+app,{cache:'no-store'}); set(true); fails=0;
+        if(r.status!==200) continue;
+        const cmd=await r.json(); let result=null, error=null;
+        try{ const h=handlers[cmd.name]; if(!h) throw new Error('Неизвестная команда: '+cmd.name); result=await h(cmd.args||{}); if(result===undefined) result={ok:true}; }
+        catch(e){ error=(e&&e.message)||String(e); }
+        await fetch(URL0+'/result',{method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify({id:cmd.id, result, error})});
+      }catch(e){ set(false); fails++; await sleep(Math.min(8000, 1500*fails)); }
+    }
+  })();
+}
+// hot reload: keep the open sticker and all edits when the program code is updated in place
+const hotDB=()=>new Promise((ok,no)=>{ const r=indexedDB.open('ln-hot',1); r.onupgradeneeded=()=>r.result.createObjectStore('s'); r.onsuccess=()=>ok(r.result); r.onerror=()=>no(r.error); });
+async function hotPut(k,v){ const db=await hotDB(); await new Promise((ok,no)=>{ const tx=db.transaction('s','readwrite'); tx.objectStore('s').put(v,k); tx.oncomplete=ok; tx.onerror=()=>no(tx.error); }); }
+async function hotTake(k){ const db=await hotDB(); return await new Promise((ok,no)=>{ const tx=db.transaction('s','readwrite'), st=tx.objectStore('s'), g=st.get(k); g.onsuccess=()=>{ st.delete(k); ok(g.result); }; g.onerror=()=>no(g.error); }); }
+HANDLERS.reload = async () => { await hotPut('tgs', {original, fileName, state:original?snapState():null, frame:anim?Math.floor(anim.currentFrame):0, at:Date.now()}); setTimeout(()=>location.reload(),60); return {ok:true}; };
+(async()=>{ let s=null; try{ s=await hotTake('tgs'); }catch(e){} if(!s || !s.original || Date.now()-s.at>5*60*1000) return;
+  original=s.original; fileName=s.fileName; resetEdits(); $('drop').style.display='none';
+  ['saveTgs','saveJson','undoAll','playBtn','frame','ocrBtn','areaBtn'].forEach(id=>$(id).disabled=false);
+  $('frame').max=Math.max(0,(original.op-original.ip)-1); HIST.st=[]; HIST.i=-1;
+  const waitFont=()=>new Promise(r=>{ const i=setInterval(()=>{ if(fonts.length){ clearInterval(i); r(); } },100); setTimeout(()=>{ clearInterval(i); r(); },4000); });
+  await waitFont(); if(s.state) restoreState(s.state); else { rebuildUI(); render(); }
+  setPaused(true); if(anim) anim.goToAndStop(s.frame||0,true); toast('Программа обновлена — стикер восстановлен'); })();
+startBridge('tgs', HANDLERS);
+</script>
+</body>
+</html>
